@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>极速过账</title>
-<meta name="claude:search" content="CPA 弹珠竞速小游戏《极速过账》，手机上玩，横竖屏都行。概念题多数改自注会真题，三种玩法轮着来：慢镜头里看题、飞在空中选落点、连环门是就撞不是就躲。答对提速，答错减速看错因。赛道一条到底，固定 4.8 公里，有急弯、断崖坠落、翻滚圈和螺旋。连对越多越快，有金题、等级、解锁新球、每日目标、对手和错题重现。浅粉白梦幻画风。A dreamy pastel marble racing quiz game for phones.">
+<meta name="claude:search" content="CPA 弹珠竞速小游戏《极速过账》，手机上玩，横竖屏都行。概念题多数改自注会真题，三种玩法轮着来：慢镜头里看题、飞在空中选落点、连环门是就撞不是就躲。答对提速，答错减速看错因。赛道一条到底，固定 4.8 公里，有急弯、断崖坠落、翻滚圈和螺旋。连对越多越快，有金题、一层层升空、解锁新球、每日目标、对手和错题重现。浅粉白梦幻画风。A dreamy pastel marble racing quiz game for phones.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="云上粉色城堡间的 CPA 弹珠竞速，慢镜头、空中选落点、连环门轮着来，连对越多跑得越快。">
 <meta name="theme-color" content="#ffe5ee">
@@ -32,6 +32,7 @@
     <div id="card"><span id="qsub"></span><p id="qtext"></p><i></i></div>
     <div id="toast" role="status"></div>
     <div id="judge" role="status"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" pathLength="1"/><path class="yes" d="M29 52l15 15 28-32" pathLength="1"/><path class="nay" d="M34 34l32 32M66 34L34 66" pathLength="1"/></svg><b></b><p></p></div>
+    <div id="beat" aria-hidden="true"></div>
     <div id="hint" aria-live="polite"></div>
     <div id="pips" aria-hidden="true"></div>
     <button id="dash" class="orb" aria-label="用掉星星，冲刺"><svg viewBox="0 0 24 24"><path d="M5 6l6 6-6 6M12 6l6 6-6 6"/></svg>冲刺</button>
@@ -41,7 +42,7 @@
 
   <section id="home">
     <h1><button id="title">极速过账</button></h1>
-    <div id="lv"><span id="lvName"></span><i></i><span id="known"></span></div>
+    <div id="lv"><span id="lvName"></span><div id="climb" aria-hidden="true"></div><span id="nextUp"></span><span id="known"></span></div>
     <button id="start" aria-label="点球出发" disabled><i></i></button>
     <div id="pick"><button id="prev"></button><strong id="subName"></strong><button id="next"></button></div>
     <span id="best"></span>
