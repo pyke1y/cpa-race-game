@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>极速过账</title>
-<meta name="claude:search" content="CPA 弹珠竞速小游戏《极速过账》，手机上玩，横竖屏都行。概念题多数改自注会真题，三种玩法轮着来：慢镜头里看题、飞在空中选落点、连环门是就撞不是就躲。答对提速，答错减速看错因。赛道一条到底，固定 4.8 公里，有急弯、断崖坠落、翻滚圈和螺旋。连对越多越快，有金题、一层层升空、解锁新球、每日目标、对手和错题重现。浅粉白梦幻画风。A dreamy pastel marble racing quiz game for phones.">
+<meta name="claude:search" content="CPA 弹珠竞速小游戏《极速过账》，手机上玩，横竖屏都行。概念题多数改自注会真题，五种玩法轮着来：慢镜头里看题、飞在空中选落点、连环门是就撞不是就躲、左右分拣把字牌甩进光环、跳上圆台拉弓打弹珠进洞。跑完能下战书，朋友打开链接和你的影子球比同一条赛道。答对提速，答错减速看错因。赛道一条到底，固定 4.8 公里，有急弯、断崖坠落、翻滚圈和螺旋。连对越多越快，有金题、一层层升空、解锁新球、每日目标、对手和错题重现。浅粉白梦幻画风。A dreamy pastel marble racing quiz game for phones.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="云上粉色城堡间的 CPA 弹珠竞速，慢镜头、空中选落点、连环门轮着来，连对越多跑得越快。">
+<meta name="description" content="云上粉色城堡间的 CPA 弹珠竞速，慢镜头、空中选落点、连环门、左右分拣、弹珠进洞轮着来，连对越多跑得越快。">
 <meta name="theme-color" content="#ffe5ee">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -27,9 +27,10 @@
       <span class="n" id="clock">0:00.0</span>
       <button id="pauseBtn" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
     </div>
+    <span class="n" id="gap" hidden></span>
     <div id="combo" aria-hidden="true"></div>
     <div id="score" aria-label="分数">0</div><div id="feed" aria-hidden="true"></div>
-    <div id="card"><span id="qsub"></span><p id="qtext"></p><i></i></div>
+    <div id="card"><span id="qsub"></span><p id="qtext"></p><b id="run" aria-hidden="true"></b><i></i></div>
     <div id="toast" role="status"></div>
     <div id="judge" role="status"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" pathLength="1"/><path class="yes" d="M29 52l15 15 28-32" pathLength="1"/><path class="nay" d="M34 34l32 32M66 34L34 66" pathLength="1"/></svg><b></b><p></p></div>
     <div id="beat" aria-hidden="true"></div>
@@ -42,6 +43,7 @@
   <section id="home">
     <h1><button id="title">极速过账</button></h1>
     <div id="lv"><span id="lvName"></span><div id="climb" aria-hidden="true"></div><span id="nextUp"></span><span id="known"></span></div>
+    <div id="vs"><i id="vsBall"></i><span class="n" id="vsTime"></span><button id="vsX" aria-label="不比了"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
     <button id="start" aria-label="点球出发" disabled><i></i></button>
     <div id="pick"><button id="prev"></button><strong id="subName"></strong><button id="next"></button></div>
     <span id="best"></span>
@@ -57,7 +59,13 @@
       <strong id="oscore">0</strong><div id="xp"><span id="xpName"></span><i></i><span id="xpNeed"></span></div><ul id="goals"></ul></div>
     <div id="beads"></div>
     <div id="detail"></div>
-    <div class="duo"><button id="back">换一科</button><button id="again" class="go">再来一局</button></div>
+    <div class="duo"><button id="back">换一科</button><button id="dare"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-5 17-4-7z"/><path d="M11 14l9-10"/></svg>下战书</button><button id="again" class="go">再来一局</button></div>
+  </section>
+
+  <section id="dareBox" hidden>
+    <img id="dareImg" alt="战书图片，上面有成绩和二维码">
+    <input id="dareLink" readonly hidden aria-label="战书链接">
+    <div class="duo"><button id="dareX">返回</button><button id="copy">复制链接</button><button id="send" class="go">分享</button></div>
   </section>
 
   <section id="pause" hidden>
