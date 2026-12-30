@@ -1,8 +1,8 @@
-// 赛道生成器。一局是一条连续的三维曲线，十段首尾相接：转弯、断崖、俯冲、翻滚圈、螺旋。
+// 赛道生成器。一局是一条连续的三维曲线，十二段首尾相接：转弯、断崖、俯冲、翻滚圈、螺旋。
 // 比赛逻辑只认“从起点走了多远 s、偏左偏右 x、离地多高 h”，由 at() 和 quat() 换算成空间里的位置和朝向。
 import * as T from './vendor/three.module.min.js';
 
-export const LEN = 400;            // 每段长度，一局十段
+export const LEN = 400;            // 每段长度，一局十二段
 export const TAIL = 160;           // 终点之后再多算一段
 const A = 60;                      // 起点之前多算一段，每米一个点
 const P0 = -.12;                   // 平时的坡度
@@ -21,6 +21,8 @@ const KIND = {
   dive: () => ({ m: 88, put(w, a) { for (let i = 0; i < 88; i++) w.pitch[a + i] += i < 24 ? .32 * sm(i / 24) : i < 42 ? .32 - 1.25 * sm((i - 24) / 18) : i < 62 ? -.93 : -.93 * (1 - sm((i - 62) / 26)); } }),
   // 断崖：路在这里断开，球沿抛物线坠下去，落在下面那段路上
   gap: () => ({ m: 100, put(w, a) { for (let i = 0; i < 100; i++) w.pitch[a + i] += i < 20 ? .36 * sm(i / 20) : i < 72 ? .36 - 1.32 * (i - 20) / 52 : -.96 * (1 - sm((i - 72) / 28)); w.gaps.push([a + 20, a + 70]); } }),
+  // 长断崖：飞四秒多，人在空中选落点
+  leap: () => ({ m: 250, put(w, a) { for (let i = 0; i < 250; i++) w.pitch[a + i] += i < 22 ? .5 * sm(i / 22) : i < 224 ? .5 - 1.12 * (i - 22) / 202 : -.62 * (1 - sm((i - 224) / 26)); w.gaps.push([a + 22, a + 222]); } }),
   loop: () => ({ m: 118, put(w, a, d) { let sum = 0, c = 0; for (let i = 0; i < 118; i++) sum += plateau(i / 118, .2); for (let i = 0; i < 118; i++) { c += plateau(i / 118, .2) / sum; w.pitch[a + i] += 2 * Math.PI * c - P0 * plateau(i / 118, .1); w.side[a + i] += d * 25 * sm(i / 117); } for (let i = a + 118; i < LEN; i++) { w.pitch[i] += 2 * Math.PI; w.side[i] += d * 25; } } }),
   cork: () => ({ m: 92, put(w, a, d) { for (let i = 0; i < 92; i++) { const r = 2 * Math.PI * d * sm(i / 91); w.roll[a + i] += r; w.lift[a + i] = 5 * plateau(i / 92, .2); } for (let i = a + 92; i < LEN; i++) w.roll[i] += 2 * Math.PI * d; } }),
   helix: () => ({ m: 176, put(w, a, d) { turn(176, 2 * Math.PI, .52).put(w, a, d); for (let i = 0; i < 176; i++) w.pitch[a + i] -= .2 * plateau(i / 176, .15); } }),
@@ -70,8 +72,8 @@ class Track {
   side(s) { return this.sides.find(c => s > c.a - 8 && s < c.b + 4) || null; }
   push(s) { return cl(1 - .42 * (this.num(this.grade, s) + .12), .8, 1.3); } // 下坡快，上坡慢
 }
-const pick = (star, calm) => { if (calm) return ['bend', 'bend']; const names = [star]; let left = 258 - KIND[star]().m; for (const k of shuffle(FILL)) { const m = KIND[k]().m; if (m <= left && k !== star && names.length < 3) { names.push(k); left -= m; } } return shuffle(names); };
-// plan：每一棒的重头戏，前后再配一两段普通弯。十段接成一条路，接缝处位置、朝向、坡度都连着
+const pick = (star, calm) => { if (star === 'leap') return ['leap']; if (calm) return ['bend', 'bend']; const names = [star]; let left = 258 - KIND[star]().m; for (const k of shuffle(FILL)) { const m = KIND[k]().m; if (m <= left && k !== star && names.length < 3) { names.push(k); left -= m; } } return shuffle(names); };
+// plan：每一棒的重头戏，前后再配一两段普通弯。十二段接成一条路，接缝处位置、朝向、坡度都连着
 export const makeTrack = (plan, calm) => {
   const n = A + plan.length * LEN + TAIL, o = { pos: new Float32Array(n * 3), rot: new Float32Array(n * 4), kx: new Float32Array(n), ky: new Float32Array(n), grade: new Float32Array(n) }, feats = [], gaps = [];
   let st = walk(o, flatLeg(), { raw: new T.Vector3(), prev: new T.Vector3(0, 0, -1), yaw: 0 }, 0, A);
@@ -83,12 +85,12 @@ export const makeTrack = (plan, calm) => {
   walk(o, flatLeg(), st, n - TAIL, TAIL);
   const z = [o.pos[A * 3], o.pos[A * 3 + 1], o.pos[A * 3 + 2]]; for (let i = 0; i < n * 3; i++) o.pos[i] -= z[i % 3];
   blur(o.kx, 3); blur(o.ky, 3);
-  const t = new Track({ ...o, feats, gaps, legs: plan.length, end: plan.length * LEN + TAIL }); t.sides = feats.filter(f => f.k === 'loop').map(f => sideCam(t, f));
+  const t = new Track({ ...o, feats, gaps, legs: plan.length, end: plan.length * LEN + TAIL }); t.leaps = gaps.filter(g => g[1] - g[0] > 120); t.sides = feats.filter(f => f.k === 'loop').map(f => sideCam(t, f));
   t.arches = []; for (let leg = 0; leg < plan.length; leg++) for (let i = 0; i < 5; i++) { let s = leg * LEN + 44 + i * 74; for (let k = 0; k < 20 && (t.feat(s) && !['bend', 'hairpin', 'snake'].includes(t.feat(s).k)); k++) s += 6; if (s > (t.arches.at(-1) ?? 0) + 14 && s < (leg + 1) * LEN - 24) t.arches.push(s); }
   return t;
 };
 // 翻滚圈的侧面机位：站在圈外，正对圆心
 const sideCam = (t, f) => { const c = new T.Vector3(), o = new T.Vector3(); let n = 0; for (let s = f.a + 12; s < f.b - 12; s += 4) { c.add(t.at(0, s, 0, o)); n++; } c.divideScalar(n); const a = t.flat(f.a + 2), eye = new T.Vector3(c.x - Math.cos(a) * f.d * 37 + Math.sin(a) * 13, c.y + 1, c.z + Math.sin(a) * f.d * 37 + Math.cos(a) * 13); return { a: f.a, b: f.b, c, eye }; };
-// 一局的安排：每种至少出现两次，第一棒就让人坠下去；最后多接一段平路，冲线后滑行用
-export const makePlan = calm => calm ? Array(11).fill('bend') : ['gap', ...shuffle(['loop', 'cork', 'helix', 'gap', 'loop', 'dive', 'helix', 'cork', 'gap']), 'bend'];
+// 一局的安排：开场先坠一次，第 2、5、8、11 段是长断崖，其余随机；最后多接一段平路，冲线后滑行用
+export const makePlan = calm => { const r = calm ? Array(7).fill('bend') : shuffle(['loop', 'cork', 'helix', 'dive', 'loop', 'cork', 'helix']); return [calm ? 'bend' : 'gap', 'leap', r[0], r[1], 'leap', r[2], r[3], 'leap', r[4], r[5], 'leap', r[6], 'bend']; };
 export const KINDS = Object.keys(KIND);

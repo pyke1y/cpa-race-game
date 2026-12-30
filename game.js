@@ -1,12 +1,15 @@
 import * as T from './vendor/three.module.min.js';
 import { makeFx } from './fx.js';
 import { makeTrack, makePlan, LEN } from './track.js';
-import { BANK, SUBJECTS } from './questions.js';
+import { BANK, SUBJECTS, kindOf } from './questions.js';
+import { makeZoo, ZOO } from './sky.js';
 
 /* ---------- 可调参数 ---------- */
-const FIN = 10 * LEN;     // 赛道多长。题目一道接一道，答多少算多少，先冲线的赢
-const BATCH = 10;         // 一次抽几题，不够了再抽
-const READ = 8, NEAR = 1.6; // 不选答案时，光门在几秒路程之外；一选定，光门在几秒路程处升起
+const FIN = 12 * LEN;     // 赛道多长。题目一道接一道，答多少算多少，先冲线的赢
+/* 三种玩法轮着来：慢镜头（全场变慢，看清了再选）、空中选落点（飞过长断崖时选）、连环门（是就撞，不是就躲） */
+const WARP = .17, SLOWMO = 4.8, ROOM = 96; // 慢镜头：时间放慢到几成、最多慢几秒、光门在几米外
+const FLY = 4.7;                           // 空中：不选的话，飞几秒落地
+const DOOR1 = 3, DOOR = 2.3, REST = 110;   // 连环门：第一道、后面每道隔几秒；两次慢镜头之间至少冲多少米
 const HOT = 8, GAIN_BASE = 2, GAIN_TOP = 2.8; // 连对几题到顶；每连对一题，看题时和冲刺时各快多少
 const V0 = 40;            // 基础速度，看题时就是这个速度
 const VMAX = 66;          // 选定后的最高速度
@@ -27,8 +30,8 @@ const LOOKS = [['', '粉霞'], ['mint', '薄荷', 2], ['night', '星空', 3], ['
 const GOALS = [['right', 15, '答对 15 题'], ['combo', 5, '连对 5 题'], ['top', 1, '跑进前二']], GOAL_XP = 1000; // 每天三个小目标
 const REVIEW_DAYS = [1, 3, 7];
 const RIVALS = [          // skill 答对率，think 几秒后选定
-  { name: '阿借', color: '#7cc0f7', skill: .85, think: 2.8 },
-  { name: '小贷', color: '#a88af2', skill: .7, think: 2.2 },
+  { name: '阿借', color: '#7cc0f7', skill: .9, think: 2.5 },
+  { name: '小贷', color: '#a88af2', skill: .76, think: 2 },
   { name: '函证侠', color: '#74d6b8', skill: .95, think: 4.2 },
   { name: '老假账', color: '#ffa873', skill: .2, think: 1.2 },
 ];
@@ -65,6 +68,7 @@ const sfx = {
   ok: n => { const k = 2 ** (Math.min(n - 1, 7) / 12); [523, 659, 784, 1047].forEach((f, i) => beep(f * k, f * k, i === 3 ? .34 : .1, 'triangle', .16, i * .07)); }, // 连对越多，音越高
   gold: () => [1319, 1568, 2093].forEach((f, i) => beep(f, f, .16, 'triangle', .1, i * .06)), mile: n => [523, 659, 784, 1047, 1319, 1568].slice(0, n >= 8 ? 6 : 4).forEach((f, i) => { beep(f, f, .22, 'triangle', .13, i * .075); beep(f / 2, f / 2, .2, 'square', .03, i * .075); }), tock: k => beep(500 + k * 700, 500 + k * 700, .03, 'triangle', .06), pass: () => beep(700, 1400, .12, 'triangle', .1),
   star: n => beep(700 + n * 90, 1000 + n * 90, .1, 'triangle', .1), full: () => { [660, 880, 1320].forEach((f, i) => beep(f, f, .12, 'triangle', .1, i * .07)); },
+  slow: () => { beep(900, 180, .5, 'triangle', .1); }, snap: () => { beep(160, 1300, .22, 'triangle', .13); beep(80, 50, .2, 'sine', .22); }, heart: () => { beep(95, 60, .1, 'sine', .22); beep(85, 50, .12, 'sine', .16, .16); }, door: (n, hit) => { const f = 523 * 2 ** ([0, 4, 7, 12, 16, 19][n] / 12); beep(f, f, .2, 'triangle', .16); hit ? beep(f * 2, f * 2, .12, 'triangle', .08, .05) : beep(700, 1300, .12, 'sine', .07); }, poke: () => [784, 988, 1175].forEach((f, i) => beep(f, f * 1.1, .12, 'triangle', .1, i * .06)),
   jump: () => beep(300, 760, .2, 'triangle', .12), fall: () => beep(1300, 160, 1.1, 'triangle', .1), land: () => { beep(150, 45, .32, 'sine', .3); beep(420, 1200, .22, 'triangle', .08, .05); }, dash: () => beep(200, 1100, .35, 'triangle', .12), bet: () => { beep(520, 780, .1); beep(780, 1170, .16, 'square', .06, .1); },
   egg: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => beep(f, f, .2, 'triangle', .11, i * .09)); },
   no: () => { beep(330, 311, .16, 'square', .06); beep(233, 208, .4, 'square', .06, .17); beep(160, 60, .5, 'triangle', .16, .17); },
@@ -188,24 +192,35 @@ const roll3 = s => { const cur = Math.floor(s / LEN), base = Math.max(0, s - cur
 }
 
 // 光门：立在路上的三道拱，球直接穿过去，路在后面接着走
-const GR = 2.12, GY = 2.2, gate = new T.Group(), films = []; scene.add(gate); gate.visible = false;
+const GR = 2.12, GY = 2.2, gate = new T.Group(), archG = new T.Group(), padG = new T.Group(), films = [], pads = [], doors = []; scene.add(gate); gate.visible = false;
 {
   const arc = [...Array(25)].map((_, i) => { const a = Math.PI * (1 - i / 24); return V(Math.cos(a) * GR, GY + Math.sin(a) * GR, 0); }), line = new T.CatmullRomCurve3([V(-GR, -.2, 0), V(-GR, 1, 0), ...arc, V(GR, 1, 0), V(GR, -.2, 0)]);
   const s = new T.Shape(); s.moveTo(-GR, 0); s.lineTo(-GR, GY); s.absarc(0, GY, GR, Math.PI, 0, true); s.lineTo(GR, 0);
   const filmT = tex(8, 128, (g, w, h) => { const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#ffffffc0'); q.addColorStop(.5, '#ffffff48'); q.addColorStop(1, '#ffffff90'); g.fillStyle = q; g.fillRect(0, 0, w, h); });
   const film = new T.ShapeGeometry(s, 24), P = film.attributes.position, U = film.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, .5, P.getY(i) / (GY + GR));
   const outer = new T.TubeGeometry(line, 70, .17, 8), core = new T.TubeGeometry(line, 70, .08, 6), outM = basic({ color: '#ff86b2' }), coreM = basic({ color: '#ffffff', depthTest: false, transparent: true });
-  LANE.forEach(x => { add(outer, outM, gate).position.x = x; const c = add(core, coreM, gate); c.position.x = x; c.renderOrder = 2; const f = add(film, basic({ map: filmT, color: '#ff9cc2', transparent: true, opacity: .6, depthWrite: false, side: T.DoubleSide }), gate); f.position.x = x; films.push(f); });
+  const arch = (to, x) => { add(outer, outM, to).position.x = x; const c = add(core, coreM, to); c.position.x = x; c.renderOrder = 2; const f = add(film, basic({ map: filmT, color: '#ff9cc2', transparent: true, opacity: .6, depthWrite: false, side: T.DoubleSide }), to); f.position.x = x; return f; };
+  LANE.forEach(x => films.push(arch(archG, x))); gate.add(archG, padG);
+  // 蹦床：空中题的落点
+  const web = tex(256, 256, g => { const q = g.createRadialGradient(128, 128, 8, 128, 128, 128); q.addColorStop(0, '#ffffff'); q.addColorStop(.6, '#ffffffc0'); q.addColorStop(1, '#ffffffe0'); g.fillStyle = q; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill(); g.strokeStyle = '#ff7fae'; for (const [R0, w] of [[34, 10], [68, 7], [100, 5]]) { g.lineWidth = w; g.beginPath(); g.arc(128, 128, R0, 0, 7); g.stroke(); } });
+  const beamT = tex(4, 64, (g, w, h) => { const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#ffffff00'); q.addColorStop(.6, '#ffffff50'); q.addColorStop(1, '#ffffffe0'); g.fillStyle = q; g.fillRect(0, 0, w, h); }), beamG = new T.CylinderGeometry(2, 1.9, 26, 24, 1, true);
+  for (let i = 0; i < 5; i++) { const g = new T.Group(), k = new T.Group(); scene.add(g); g.add(k); k.scale.setScalar(1.3); g.visible = false; const beam = add(beamG, basic({ map: beamT, color: '#ffffff', transparent: true, opacity: .5, depthWrite: false, side: T.DoubleSide, fog: false }), g); beam.position.y = 13; doors.push({ g, film: arch(k, 0), beam }); }
+  const bed = new T.CircleGeometry(2.05, 40), hoop = new T.TorusGeometry(2.1, .24, 10, 44), hoopM = new T.MeshPhongMaterial({ color: '#ff86b2', emissive: '#c2407a', emissiveIntensity: .35, shininess: 90 });
+  LANE.forEach((x, i) => { const g = new T.Group(); g.position.set(x, .42, 0); add(beamG, basic({ map: beamT, color: ['#ff8fbf', '#ffc46a', '#a98af5'][i], transparent: true, opacity: .6, depthWrite: false, side: T.DoubleSide, fog: false }), g).position.y = 13; const b = add(bed, basic({ map: web, transparent: true, opacity: .95, side: T.DoubleSide }), g), h = add(hoop, hoopM, g); b.rotation.x = h.rotation.x = -Math.PI / 2; padG.add(g); pads.push({ g, b }); });
 }
-const signs = LANE.map(x => {
+const mkSign = (to, x, y) => {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
-  add(new T.PlaneGeometry(4.9, 2.45), basic({ map: t, transparent: true, fog: false, depthWrite: false }), gate).position.set(x, 5.3, .25);
-  return { c, t };
-});
-let gateLeg = -1, gateK = 0, gateHit = null; // 写着第几题的答案、升起的进度、刚穿过时的对错
-const writeGate = leg => { if (gateLeg === leg) return; gateLeg = leg; G.up = false; gateHit = null; G.qs[leg].opts.forEach((o, i) => { if (signs[i].text !== o.t) paintSign(signs[i], o.t); }); };
-const clearSpot = s => { for (const f of tr.feats) if ((f.k === 'gap' || f.k === 'loop' || f.k === 'cork') && s > f.a - 14 && s < f.b + 14) s = f.b + 15; return Math.min(s, FIN - 15); }; // 门不立在断崖、翻滚圈里
-const raiseGate = () => { if (G.up) return; G.up = true; gateK = 0; at(0, G.gateS, 0, gate.position); tr.quat(G.gateS, gate.quaternion); films.forEach(f => { f.scale.set(1, 1, 1); f.material.color.set(G.gold ? '#ffca4a' : '#ff9cc2'); f.material.opacity = .6; }); };
+  const m = add(new T.PlaneGeometry(4.9, 2.45), basic({ map: t, transparent: true, fog: false, depthWrite: false }), to); m.position.set(x, y, .25); m.renderOrder = 4;
+  return { c, t, m };
+}, signs = LANE.map(x => mkSign(gate, x, 5.3)); doors.forEach(d => { d.sign = mkSign(d.g, 0, 7); });
+let gateK = 0, gateHit = null; // 升起的进度、刚穿过时的对错
+const clearSpot = (s, kinds = ['gap', 'loop', 'cork', 'leap']) => { for (const f of tr.feats) if (kinds.includes(f.k) && s > f.a - 14 && s < f.b + 14) s = f.b + 15; return Math.min(s, FIN - 15); }; // 门不立在断崖、翻滚圈里
+const raiseGate = (opts, air) => { // 三个答案立到路上。空中题是三张蹦床，其余是三道门
+  G.up = true; gateK = 0; gateHit = null; archG.visible = !air; padG.visible = air; gate.at = G.gateS; at(0, G.gateS, 0, gate.position); tr.quat(G.gateS, gate.quaternion);
+  films.forEach(f => { f.scale.set(1, 1, 1); f.material.color.set(G.gold ? '#ffca4a' : '#ff9cc2'); f.material.opacity = .6; }); pads.forEach(p => { p.g.scale.set(1, 1, 1); p.b.material.color.set(G.gold ? '#ffd98a' : '#ffffff'); });
+  opts.forEach((o, i) => { signs[i].m.material.opacity = 1; if (signs[i].text !== o.t) jobs.unshift(() => paintSign(signs[i], o.t)); });
+};
+const raiseDoors = () => G.doors.forEach((d, i) => { const o = doors[i]; o.g.position.copy(at(LANE[d.lane], d.s, 0, pv)); tr.quat(d.s, o.g.quaternion); o.g.visible = false; o.film.scale.set(1, 1, 1); if (o.sign.text !== d.t) jobs.unshift(() => paintSign(o.sign, d.t)); });
 // 终点：金色的大拱和格子线
 const finishG = new T.Group(); scene.add(finishG); finishG.visible = false;
 {
@@ -214,9 +229,14 @@ const finishG = new T.Group(); scene.add(finishG); finishG.visible = false;
   const word = tex(512, 192, (g, w, h) => { g.fillStyle = '#fffafdf0'; g.beginPath(); g.roundRect(36, 16, w - 72, h - 32, 80); g.fill(); g.font = `900 120px ${FS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d9480f'; g.fillText('终点', w / 2, h / 2 + 6); }); add(new T.PlaneGeometry(8, 3), basic({ map: word, transparent: true, fog: false, depthWrite: false }), finishG).position.set(0, 8.4, .5);
 }
 const drawGate = (dt, now) => {
+  doors.forEach((o, i) => { // 连环门：下一道最亮，撞碎的散开，躲开的淡掉
+    const d = G?.doors?.[i]; o.g.visible = !!d && d.s > G.p.s - 30 && d.s < G.p.s + 250 && !(d.t0 > .5); if (!o.g.visible) return; const m = o.film.material;
+    if (d.hit === undefined) { m.color.set(G.gold ? '#ffca4a' : i === G.di ? '#ff86b8' : '#c9a6f5'); m.opacity = i === G.di ? .7 + Math.sin(now * .012) * .2 : .4; o.g.scale.set(1, ease((250 + G.p.s - d.s) / 40), 1); o.sign.m.material.opacity = i <= G.di + 1 ? 1 : .5; const far = clamp((d.s - G.p.s) / 26, 1.15, 3.4); o.sign.m.scale.setScalar(far); o.sign.m.position.y = 5.6 + far * 1.2; o.beam.material.color.copy(m.color); o.beam.material.opacity = i === G.di ? .75 : .3; } // 离得远，字就放大些
+    else { d.t0 += dt; const a = clamp(d.t0 / .5, 0, 1); m.color.set(!d.good ? '#8455e0' : d.hit ? '#ffb02e' : '#ffffff'); m.opacity = (d.hit ? .95 : .3) * (1 - a); const z = d.hit ? 1 + a * .7 : 1 - a * .4; o.film.scale.set(z, z, 1); o.sign.m.material.opacity = 1 - a; o.beam.material.opacity = .6 * (1 - a); }
+  });
   gate.visible = !!G && G.up; if (!gate.visible) return; gateK = Math.min(1, gateK + dt * 1.8); const k = 1 - (1 - gateK) ** 3; gate.scale.set(1, Math.max(.01, k), 1);
-  if (gateHit) { gateHit.t += dt; const a = clamp(gateHit.t / .5, 0, 1); films.forEach((f, i) => { const hot = i === gateHit.ok || i === gateHit.at; f.material.color.set(i === gateHit.ok ? '#ffb02e' : i === gateHit.at ? '#8455e0' : '#ff9cc2'); f.material.opacity = (hot ? .95 : .3) * (1 - a); const z = i === gateHit.at ? 1 + a * .5 : 1; f.scale.set(z, z, 1); }); }
-  else films.forEach((f, i) => { f.material.opacity = i === G.p.cut ? .08 : i === G.p.sel ? .85 : .5 + Math.sin(now * .004 + i * 2) * .1; });
+  if (gateHit) { gateHit.t += dt; const a = clamp(gateHit.t / .5, 0, 1); films.forEach((f, i) => { const hot = i === gateHit.ok || i === gateHit.at; f.material.color.set(i === gateHit.ok ? '#ffb02e' : i === gateHit.at ? '#8455e0' : '#ff9cc2'); f.material.opacity = (hot ? .95 : .3) * (1 - a); const z = i === gateHit.at ? 1 + a * .5 : 1; f.scale.set(z, z, 1); }); pads.forEach((p, i) => { p.b.material.color.set(i === gateHit.ok ? '#ffc04a' : i === gateHit.at ? '#a07af0' : '#ffffff'); const z = i === gateHit.at ? 1 + Math.sin(a * Math.PI) * .35 : 1; p.g.scale.set(z, z, z); }); }
+  else { films.forEach((f, i) => { f.material.opacity = i === G.p.cut ? .08 : i === G.p.sel ? .85 : .5 + Math.sin(now * .004 + i * 2) * .1; }); pads.forEach((p, i) => { const z = i === G.p.cut ? .4 : (i === G.p.sel ? 1.16 : 1) + Math.sin(now * .007 + i * 2) * .05; p.g.scale.set(z, 1, z); }); }
 };
 const paintSign = (s, text) => {
   // 答案沿着拱门上沿弯成弧，垫一条白色光带
@@ -313,40 +333,39 @@ const fx = makeFx(scene);
 let boost = 0, punch = 0;
 const kick = (k, waves = 0) => { punch = Math.max(punch, k); for (let i = 0; i < waves; i++) fx.ring(me.g.position, 8 + i * 4, .55 + i * .12, i * .07); if (waves) fx.burst(me.g.position, 26 + waves * 10, { power: 13, vz: -34, kind: -1, size: .9, g: 4 }); };
 
-// 星星、挣脱用的光环、云鲸
+// 星星、挣脱用的光环、天上的动物
 const starShape = new T.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? .42 : .86; i ? starShape.lineTo(Math.cos(a) * q, -Math.sin(a) * q) : starShape.moveTo(Math.cos(a) * q, -Math.sin(a) * q); }
 const starGeo = new T.ExtrudeGeometry(starShape, { depth: .2, bevelEnabled: true, bevelSize: .12, bevelThickness: .12, bevelSegments: 2 });
 const starMesh = new T.InstancedMesh(starGeo, new T.MeshPhongMaterial({ color: '#ffc35a', emissive: '#a85a10', shininess: 90 }), 24); starMesh.frustumCulled = false; scene.add(starMesh);
 const beatRing = add(new T.TorusGeometry(1.75, .16, 10, 48), basic({ color: '#ffb23e', fog: false })); beatRing.visible = false;
-const whale = add(new T.PlaneGeometry(19, 12.4), basic({ transparent: true, fog: false, depthWrite: false, depthTest: false, map: tex(512, 334, (g, w, h) => {
-  const q = g.createLinearGradient(0, 60, 0, 300); q.addColorStop(0, '#ff9fc6'); q.addColorStop(1, '#b79af0'); g.fillStyle = q; g.beginPath(); g.moveTo(40, 180); g.bezierCurveTo(50, 70, 250, 50, 350, 150); g.bezierCurveTo(390, 180, 420, 160, 430, 110); g.bezierCurveTo(400, 100, 392, 70, 400, 50); g.bezierCurveTo(430, 56, 446, 74, 448, 92); g.bezierCurveTo(460, 70, 484, 62, 504, 66); g.bezierCurveTo(504, 96, 484, 118, 458, 118); g.bezierCurveTo(450, 230, 330, 300, 200, 296); g.bezierCurveTo(100, 292, 36, 250, 40, 180); g.fill();
-  g.fillStyle = '#fff4f8'; g.beginPath(); g.moveTo(44, 206); g.bezierCurveTo(120, 250, 250, 252, 330, 232); g.bezierCurveTo(280, 296, 120, 312, 60, 252); g.fill(); g.strokeStyle = '#f3bcd6'; g.lineWidth = 5; for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(90 + k * 42, 238 + k * 2); g.quadraticCurveTo(100 + k * 42, 262, 96 + k * 42, 280 - k * 2); g.stroke(); }
-  g.fillStyle = '#e986b8'; g.beginPath(); g.ellipse(214, 238, 22, 50, -.7, 0, 7); g.fill(); g.fillStyle = '#6a2a58'; g.beginPath(); g.arc(112, 170, 10, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(115, 166, 4, 0, 7); g.fill(); g.fillStyle = '#ff7fae88'; g.beginPath(); g.ellipse(136, 196, 18, 10, 0, 0, 7); g.fill();
-  g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineCap = 'round'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(180, 84); g.quadraticCurveTo(180, 36, 180 + s * 34, 40); g.stroke(); }
-}) })); whale.visible = false; whale.renderOrder = 9;
+const zoo = makeZoo(scene);
 
 /* ---------- 比赛逻辑 ---------- */
-let mode = 'load', G = null, wear = null, me, ghostBall, rivalBalls = [], fov = 80, sideK = 0, heat = 0;
+let mode = 'load', G = null, wear = null, me, ghostBall, rivalBalls = [], fov = 80, sideK = 0, heat = 0, slowK = 0, dim = 0;
 
 const look = () => wear ?? save.skin; // 本局临时换的样子优先
-const pickQuestions = (have = []) => { // have：这一局已经抽过的，不再抽
-  const pool = BANK.filter(q => (save.sub === 'mix' || q.sub === save.sub) && !have.some(h => h.id === q.id)), d = today();
-  const due = have.length ? [] : shuffle(pool.filter(q => save.wrong[q.id]?.due <= d)).slice(0, 3);
+const pickQuestions = (kind, n, have = []) => { // 给某种玩法抽 n 题。have：这一局已经抽过的，不再抽
+  const pool = BANK.filter(q => kindOf(q) === kind && (save.sub === 'mix' || q.sub === save.sub) && !have.some(h => h.id === q.id)), d = today(), now = save.games;
+  const due = have.some(q => q.old && kindOf(q) === kind) ? [] : shuffle(pool.filter(q => save.wrong[q.id]?.due <= d)).slice(0, kind === 'air' ? 1 : 2);
   // 没见过的先出；刚见过的先歇几局；其余按权重随机：越久没见越容易来，连着答对的少来，上次答错的多来
-  if (!have.length) save.games++; const now = save.games, gap = clamp(pool.length / BATCH / 2 | 0, 1, 9), luck = {};
-  const ago = q => now - (save.seen[q.id] || 0), rank = q => !save.seen[q.id] ? 0 : ago(q) > gap ? 1 : 2 + gap - ago(q);
+  const gap = clamp(pool.length / 10 | 0, 1, 9), luck = {}, ago = q => now - (save.seen[q.id] || 0), rank = q => !save.seen[q.id] ? 0 : ago(q) > gap ? 1 : 2 + gap - ago(q);
   const weight = q => (ago(q) / gap) ** 2 * (save.wrong[q.id] ? 3 : 1 / (1 + (save.right[q.id] || 0)));
   pool.forEach(q => luck[q.id] = save.seen[q.id] ? Math.random() ** (1 / weight(q)) : 0);
   const rest = shuffle(pool.filter(q => !due.includes(q))), take = [], used = {}, left = {};
-  rest.forEach(q => { if (!rank(q)) left[q.sub] = (left[q.sub] || 0) + 1; }); due.forEach(q => used[q.sub] = (used[q.sub] || 0) + 1);
-  while (due.length + take.length < BATCH && rest.length) { // 同一档里各科轮着来，剩得多的科目先出
+  rest.forEach(q => { if (!rank(q)) left[q.sub] = (left[q.sub] || 0) + 1; }); [...have, ...due].forEach(q => used[q.sub] = (used[q.sub] || 0) + 1);
+  while (due.length + take.length < n && rest.length) { // 同一档里各科轮着来，剩得多的科目先出
     const cost = q => rank(q) * 1e4 + (used[q.sub] || 0) * 100 - (left[q.sub] || 0) - luck[q.id], q = rest.reduce((a, b) => cost(b) < cost(a) ? b : a);
     rest.splice(rest.indexOf(q), 1); take.push(q); used[q.sub] = (used[q.sub] || 0) + 1; if (!rank(q)) left[q.sub]--;
   }
-  return shuffle([...due, ...take]).map(q => ({ ...q, old: due.includes(q), opts: shuffle(q.opts) }));
+  return shuffle([...due, ...take]).map(q => ({ ...q, old: due.includes(q), ...(q.items ? { items: shuffle(q.items) } : { opts: shuffle(q.opts) }) }));
+};
+const nextQ = kind => { const st = G.stock[kind]; if (!st.length) { const a = pickQuestions(kind, 2, G.had); st.push(...a.length ? a : pickQuestions(kind, 2)); G.had.push(...st); } return st.shift(); };
+const doorSet = (q, n) => { n = Math.min(n, q.items.length); // 从一组选项里挑几个做门：至少一个该撞、一个该躲，站哪条道全随机
+  const yes = q.items.filter(o => o.ok), no = q.items.filter(o => !o.ok), k = clamp(1 + Math.random() * (n - 1) | 0, Math.max(1, n - no.length), Math.min(yes.length, n - 1)); let was = 1;
+  return shuffle([...yes.slice(0, k), ...no.slice(0, n - k)]).map(o => ({ ...o, lane: was = Math.random() < .5 ? was : (was + 1 + (Math.random() * 2 | 0)) % 3, t0: 0 }));
 };
 
-const newRacer = o => ({ leg: 0, phase: 'run', s: 0, v: V0, base: V0, lane: 1, x: 0, sel: null, t: 0, tube: 0, dur: 0, skip: 0, combo: 0, ok: true, vx: 0, burst: 0, bk: 0, brake: 0, hit: 0, bump: 0, done: 0, ...o }); // s 从起跑线量到终点，中间不归零
+const newRacer = o => ({ leg: 0, phase: 'run', s: 0, v: V0, base: V0, lane: 1, x: 0, sel: null, t: 0, tube: 0, dur: 0, skip: 0, combo: 0, ok: true, vx: 0, burst: 0, bk: 0, brake: 0, hit: 0, bump: 0, done: 0, slipT: 0, jump: 0, flip: 0, beats: [], ...o }); // s 从起跑线量到终点，中间不归零
 const plan = r => { r.want = Math.random() * 3 | 0; r.ok = Math.random() < r.skill; r.at = r.think * (.75 + Math.random() * .6); r.t = 0; }; // 对手各答各的题：想好了换道，过一会儿见分晓
 const top = r => VMAX + Math.min(r.combo, HOT) * GAIN_TOP; // 这个选手眼下的最高速度
 const progress = r => r.done ? 1e6 - r.done : r.s;
@@ -354,42 +373,69 @@ const progress = r => r.done ? 1e6 - r.done : r.s;
 const night = () => { const h = new Date().getHours(); return h >= 23 || h < 5; }, NIGHT = { sky: ['#a99be6', '#d3c0f4', '#ffe3f0'], fog: '#e3d3f6', density: .0044 }; // 深夜打开，天色会变
 const startRace = () => {
   wakeAudio();
-  const qs = pickQuestions(), best = save.best[bestKey()];
-  G = { qs, time: 0, rec: [], count: 2.4, log: [], k: save.slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map(r => newRacer({ ...r })), ghost: best?.path || null, rank: 1, slip: false };
+  save.games++; const stock = {}, had = [], best = save.best[bestKey()]; for (const [k, n] of [['slow', 6], ['chain', 4], ['air', 4]]) had.push(...stock[k] = pickQuestions(k, n, had));
+  G = { stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 2.4, log: [], k: save.slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map(r => newRacer({ ...r })), ghost: best?.path || null, rank: 1, slip: false };
   G.ai.forEach((r, i) => { plan(r); r.lane = i % 3; r.x = LANE[r.lane]; r.s = 4 + i * 3.2; });
   ['home', 'over', 'pause'].forEach(i => $(i).hidden = true); $('hud').hidden = false; $('hud').classList.remove('last'); $('score').textContent = '0'; $('feed').className = ''; $('dots').innerHTML = RIVALS.map(r => `<i style="--c0:${r.color}"></i>`).join('') + '<i class="me"></i>';
-  Object.assign(G, { score: 0, shownScore: 0, think: 0, askAt: 0, gold: false, goldWait: 0, over: [0, 0, 0, 0], maxCombo: 0, energy: 0, catDone: false, foul: false, shot: 0, combo: 0, stars: [], tap: '', early: false, perfect: false, betWins: 0, whaleS: Math.random() < .55 ? 500 + Math.random() * 2800 : 1e9, whaleT: -1, gateS: 1e9, up: false, picked: false, hue: 0, dive: 0, arch: 0 }); wear = null; boost = punch = heat = 0;
-  layTrack(makeTrack(makePlan(calm), calm)); gateLeg = -1; gateHit = null; writeGate(0); placeStars(); finishG.visible = true; at(0, FIN, 0, finishG.position); tr.quat(FIN, finishG.quaternion); paintSky(night() ? NIGHT : SUBJECTS[qs[0].sub]); me.hist.length = 0; me.skin(1, qs[0].old); rivalBalls.forEach(b => { b.hist.length = 0; });
+  Object.assign(G, { score: 0, shownScore: 0, think: 0, askAt: 0, gold: false, goldWait: 0, over: [0, 0, 0, 0], maxCombo: 0, energy: 0, catDone: false, foul: false, shot: 0, combo: 0, stars: [], tap: '', early: false, perfect: false, betWins: 0, zoo: shuffle(ZOO.map(z => z[0])), zooS: 330 + Math.random() * 120, gateS: 1e9, up: false, hue: 0, arch: 0 }); zoo.hide(); wear = null; boost = punch = heat = 0;
+  layTrack(makeTrack(makePlan(calm), calm)); gateHit = null; placeStars(); finishG.visible = true; at(0, FIN, 0, finishG.position); tr.quat(FIN, finishG.quaternion); paintSky(skyOf(save.sub)); me.hist.length = 0; me.skin(1, false); rivalBalls.forEach(b => { b.hist.length = 0; });
   mode = 'race'; $('answers').className = 'away'; $('card').className = 'away'; $('toast').className = $('judge').className = ''; hint('');
 };
 
-const showQuestion = () => { // 球一直在跑，上一题刚了结，下一题就浮出来
-  const p = G.p, bs = $('answers').children; p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; $('toast').className = $('judge').className = ''; hint('');
-  if (p.s > FIN - 190) { p.free = true; p.base = top(p); $('card').className = $('answers').className = 'away'; $('hud').classList.add('last'); hint('最后冲刺'); return; } // 快到终点就不出新题了
-  const q = G.qs[p.leg]; writeGate(p.leg); G.picked = false; G.askAt = G.time; G.gold = p.leg > 0 && (++G.goldWait >= GOLD_WAIT || Math.random() < GOLD_ODDS); if (G.gold) { G.goldWait = 0; sfx.gold(); fx.burst(me.g.position, 40, { power: 12, vz: -30, kind: 3, gold: true, size: 1.1 }); } G.gateS = clearSpot(p.s + READ * p.base * G.k); if (G.qs.length < p.leg + 3) G.qs.push(...pickQuestions(G.qs)); { const n = G.qs[p.leg + 1]; if (n) jobs.push(() => me.prep(p.leg + 2, n.old)); }
-  $('qsub').textContent = (G.gold ? '金题双倍，' : '') + `第${p.leg + 1}题 ${SUBJECTS[q.sub].name} ${q.year}` + (q.old ? '，上次错过' : ''); $('qtext').textContent = q.q;
-  q.opts.forEach((o, i) => { bs[i].firstElementChild.textContent = o.t; bs[i].firstElementChild.className = o.t.length === 5 ? 'five' : ''; bs[i].className = ''; bs[i].style.setProperty('--b', 0); });
-  $('card').className = 'away'; $('answers').className = 'away'; void $('card').offsetWidth; $('card').className = G.gold ? 'gold' : q.old ? 'old' : ''; $('answers').className = 'live';
-  if (p.leg === 0) tip('pick', '选一条路'); else if (p.leg === 1) tip('star', '绕去吃星星，还是直奔答案'); meter();
+/* 一题了结之后去哪：前面够长就上连环门，快到长断崖就冲过去在空中答，其余进慢镜头。慢镜头不连着来 */
+const nextUp = () => {
+  const p = G.p, leap = tr.leaps.find(g => p.s < g[0] + 40), to = leap ? leap[0] : FIN, long = (DOOR1 + 3 * DOOR) * (p.base + 4) * G.k;
+  if (G.kind && G.kind !== 'chain' && p.s + long * 1.15 < to - 30) return ['chain', p.s];
+  let s = p.s + (G.kind === 'slow' ? REST : 0); for (let f; (f = tr.feats.find(f => ['gap', 'loop', 'cork', 'leap'].includes(f.k) && f.a - 4 < s + ROOM + 16 && f.b > s));) s = f.b + 1;
+  return s + ROOM + 40 < to ? ['slow', s] : leap ? ['air', leap[0] + 3] : [null, 1e9];
+};
+const showQuestion = () => { // 球一直在跑，上一题刚了结，下一题马上来，或者先痛快冲一小段
+  const p = G.p, [kind, s] = nextUp(); p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; G.doors = null; $('toast').className = $('judge').className = ''; hint('');
+  if (kind && s <= p.s) return ask(kind);
+  G.next = kind; G.askS = s; p.free = true; p.base = top(p); $('card').className = $('answers').className = 'away'; if (!kind) { $('hud').classList.add('last'); hint('最后冲刺'); }
+};
+const ask = kind => {
+  const p = G.p, bs = $('answers').children, q = G.q = nextQ(kind); G.kind = kind; p.free = false; G.leapS = p.s; p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; p.base = V0 + Math.min(p.combo, HOT) * GAIN_BASE; G.askAt = G.real; G.slowT = 0; hint('');
+  G.gold = p.leg > 0 && (++G.goldWait >= GOLD_WAIT || Math.random() < GOLD_ODDS); if (G.gold) { G.goldWait = 0; sfx.gold(); fx.burst(me.g.position, 40, { power: 12, vz: -30, kind: 3, gold: true, size: 1.1 }); }
+  $('qsub').textContent = (G.gold ? '金题双倍，' : '') + `${{ slow: '慢镜头', air: '选落点', chain: '是就撞，不是就躲' }[kind]}　${SUBJECTS[q.sub].name}${q.year ? ' ' + q.year : ''}` + (q.old ? '，上次错过' : ''); $('qtext').textContent = q.q; $('qtext').className = q.q.length > 18 ? 'long' : '';
+  $('card').className = 'away'; $('answers').className = 'away'; void $('card').offsetWidth; $('card').className = `${kind} ${G.gold ? 'gold' : q.old ? 'old' : ''}`; $('answers').className = 'live ' + kind; { const e = $('qtext'); if (e.offsetHeight > parseFloat(getComputedStyle(e).fontSize) * 2.7) e.classList.add('flow'); } // 最多两行，别顶到球
+  paintSky(night() ? NIGHT : SUBJECTS[q.sub]); if (q.old) jobs.push(() => me.skin(p.leg + 1, true));
+  if (kind === 'chain') {
+    G.doors = doorSet(q, G.combo >= 4 ? 5 : 4); G.di = 0; let s = p.s; const v = (p.base + 4) * G.k; G.doors.forEach((d, i) => { s = d.s = clearSpot(s + (i ? DOOR : DOOR1) * v, ['gap', 'loop', 'leap']); }); raiseDoors(); plates(); G.gateS = G.doors[0].s; shout('连环门'); tip('chain', '是就撞，不是就躲', 3);
+  } else {
+    G.gateS = kind === 'air' ? tr.leaps.find(g => p.s < g[1])[1] + 9 : p.s + ROOM; raiseGate(q.opts, kind === 'air');
+    q.opts.forEach((o, i) => { bs[i].firstElementChild.textContent = o.t; bs[i].firstElementChild.className = o.t.length === 5 ? 'five' : ''; bs[i].className = ''; bs[i].style.setProperty('--b', 0); });
+    if (kind === 'air') { shout('起飞'); sfx.jump(); tip('air', '落地前选好蹦床', 3); } else { sfx.slow(); tip('slow', '趁慢镜头看题，选了就弹射', 3); }
+  }
+  meter();
+};
+const plates = () => { // 连环门的踏板：门在哪条道，哪块踏板就写着门上的字，其余两块是“躲”
+  const d = G.doors[G.di]; [...$('answers').children].forEach((b, i) => { const e = b.firstElementChild, on = i === d.lane; e.textContent = on ? d.t : '躲'; e.className = !on ? '' : d.t.length > 6 ? 'small' : d.t.length === 5 ? 'five' : ''; b.className = (on ? 'door' : 'dodge') + (i === G.p.lane ? ' here' : ''); });
+};
+const passDoor = () => { // 到了一道门：该撞的撞上、该躲的躲开，就接着下一道
+  const p = G.p, d = G.doors[G.di]; d.hit = Math.abs(p.x - LANE[d.lane]) < 2.3; d.good = d.hit === d.ok; if (!d.good) return settle(false, d);
+  sfx.door(G.di, d.hit); buzz(d.hit ? 22 : 10); G.di++; if (d.hit) { p.burst = Math.max(p.burst, .3); kick(.5, 2); fx.burst(me.g.position, 34, { power: 13, vz: -22, kind: 1, gold: true, size: 1.1 }); } else fx.burst(at(LANE[d.lane], d.s, 2.2, tmp), 18, { power: 8, vz: -10, kind: 2, size: .8 });
+  if (G.di === G.doors.length) return settle(true); score(30 * G.di, d.hit ? '撞对' : '躲开'); G.gateS = G.doors[G.di].s; plates();
 };
 const choose = i => {
-  if (mode !== 'race' || !G || G.count > 0) return; const p = G.p; if (p.phase !== 'run' || p.done || p.free || p.sel === i || p.cut === i) return;
-  if (!G.picked) { G.picked = true; if (!G.up) G.gateS = Math.min(G.gateS, clearSpot(p.s + NEAR * Math.max(p.v, 45) * G.k)); raiseGate(); }
-  if (p.sel !== null) p.brake = .25; else kick(.3); p.sel = p.lane = i; p.bet = false; p.pickAt = G.time; G.think = G.time - G.askAt; if (p.leg === 0) tip('early', '答得越快，冲得越快'); else if (p.leg === 2) tip('bet', '有把握？再点一下加注'); sfx.pick(); buzz(12);
+  if (mode !== 'race' || !G || G.count > 0) return; const p = G.p; if (p.phase !== 'run' || p.done || p.cut === i) return;
+  if (p.free || G.kind === 'chain') { if (p.lane === i) return; p.lane = i; sfx.pick(); buzz(8); if (!p.free) [...$('answers').children].forEach((b, k) => b.classList.toggle('here', k === i)); return; } // 没题的时候也能换道吃星星
+  if (p.sel === i) return; if (p.sel !== null) p.brake = .25; else if (G.kind === 'slow') { sfx.snap(); kick(.8, 3); p.v = Math.max(p.v, top(p) * .92); p.burst = Math.max(p.burst, .5); } else { sfx.pick(); kick(.4, 1); } // 选定的一瞬从慢镜头里弹射出去
+  if (p.sel !== null) sfx.pick(); else G.think = G.real - G.askAt; p.sel = p.lane = i; p.bet = false; p.pickAt = G.real; if (p.leg === 2) tip('bet', '有把握？再点一下加注'); buzz(12);
   [...$('answers').children].forEach((b, k) => { b.className = k === i ? 'sel' : k === p.cut ? 'cut' : ''; b.style.setProperty('--b', 0); });
 };
 const bet = () => { // 加注：答对立刻起飞，答错被裹得更久
-  const p = G.p; if (p.phase !== 'run' || p.sel === null || p.free || p.bet || G.time - p.pickAt < .15) return; p.bet = true; $('answers').children[p.sel].classList.add('bet'); sfx.bet(); buzz([15, 30, 25]); tip('bet2', '对了起飞，错了困更久');
+  const p = G.p; if (p.phase !== 'run' || p.sel === null || p.free || p.bet || G.kind === 'chain' || G.real - p.pickAt < .15) return; p.bet = true; $('answers').children[p.sel].classList.add('bet'); sfx.bet(); buzz([15, 30, 25]); tip('bet2', '对了起飞，错了困更久');
 };
 const placeStars = () => { // 沿路每隔一段三颗，换着道摆；有的末尾一颗要跳起来才够得着
   G.stars = []; let lane = 1; for (let s = 120; s < FIN - 60; s += 120 + Math.random() * 40) { lane = (lane + 1 + (Math.random() * 2 | 0)) % 3; const high = Math.random() < .35; for (let i = 0; i < 3; i++) G.stars.push({ lane, s: s + i * 14, high: high && i === 2 && !tr.air(s + 28) }); }
 };
 const meter = () => { const full = G.energy >= FULL, box = $('pips'); if (!box.children.length) box.innerHTML = '<i></i>'.repeat(FULL); [...box.children].forEach((b, i) => { b.className = i < G.energy ? 'on' : ''; }); $('hud').classList.toggle('full', full); };
-const gain = n => { if (G.energy >= FULL) return; G.energy = Math.min(FULL, G.energy + n); sfx.star(G.energy); buzz(8); meter(); if (G.energy >= FULL) { sfx.full(); tip('use', '攒满了，冲刺还是排除'); } };
+const gain = n => { if (G.energy >= FULL) return; G.energy = Math.min(FULL, G.energy + n); sfx.star(G.energy); buzz(8); meter(); if (G.energy >= FULL) { sfx.full(); tip('use', '星星攒满了，能用一次'); } };
 const spend = kind => {
-  const p = G.p; if (mode !== 'race' || G.energy < FULL || p.phase !== 'run' || p.free && kind !== 'dash' || G.count > 0) return;
+  const p = G.p; if (mode !== 'race' || G.energy < FULL || p.phase !== 'run' || (p.free || G.kind === 'chain') && kind !== 'dash' || G.count > 0) return;
   if (kind === 'dash') { p.burst = 1.8; kick(1, 4); sfx.dash(); }
-  else { const w = G.qs[p.leg].opts.map((o, i) => o.ok ? -1 : i).filter(i => i >= 0 && i !== p.cut), i = w[Math.random() * w.length | 0]; p.cut = i; if (p.sel === i) { p.sel = null; p.bet = false; } $('answers').children[i].className = 'cut'; paintSign(signs[i], ''); sfx.bet(); }
+  else { const w = G.q.opts.map((o, i) => o.ok ? -1 : i).filter(i => i >= 0 && i !== p.cut), i = w[Math.random() * w.length | 0]; p.cut = i; if (p.sel === i) { p.sel = null; p.bet = false; } $('answers').children[i].className = 'cut'; paintSign(signs[i], ''); sfx.bet(); }
   G.energy = 0; meter(); buzz(20);
 };
 const jump = () => { // 上滑跃起。尾流攒够了就变成借力超车
@@ -416,18 +462,19 @@ const score = (n, why) => { G.score += n; if (!why) return; const e = $('feed');
 const reward = wager => { // 答对一题值多少
   const [, word, k] = GRADES.find(g => G.think <= g[0]), n = Math.round(10 * (1 + .2 * Math.min(G.combo, 12)) * k * (G.gold ? 2 : 1) * (wager ? 1.5 : 1)) * 10;
   score(n); if (G.gold) { fx.coins(1.6); sfx.gold(); } const m = MILES[G.combo]; if (m) { fx.coins(G.combo >= 8 ? 3 : 1.4); sfx.mile(G.combo); shout(m); }
-  return [G.gold ? '金题' : word, `+${n}`, wager ? '加注成功' : G.combo > 1 ? `连对 ${G.combo}` : ''].filter(Boolean).join('　');
+  return [G.gold ? '金题' : G.kind === 'chain' ? '全中' : word, `+${n}`, wager ? '加注成功' : G.combo > 1 ? `连对 ${G.combo}` : ''].filter(Boolean).join('　');
 };
 const heatOf = r => Math.min(r.combo, HOT) / HOT; // 连对的热度，0 到 1，速度和特效都跟着它涨
 const cross = r => { r.combo = r.ok ? r.combo + 1 : 0; r.base = V0 + Math.min(r.combo, HOT) * GAIN_BASE; r.phase = r.ok ? 'ok' : 'tube'; r.tube = r.skip = 0; r.dur = r.ok ? TUBE_OK : TUBE_NO; r.sel = null; }; // 见分晓：对了冲刺，错了被裹住，路接着走
-const land = () => {
-  const p = G.p, q = G.qs[p.leg], o = q.opts[p.lane], ok = !!o.ok, wager = p.bet; if (p.sel === null) G.think = 99; p.ok = ok; cross(p); G.combo = p.combo; G.maxCombo = Math.max(G.maxCombo, G.combo); const words = ok ? reward(wager) : ''; G.log.push({ q, pick: o, ok, old: q.old }); p.beats = []; p.bet = false; if (!ok && wager) p.dur = BET_NO;
+const land = () => { const p = G.p; if (p.sel === null) G.think = 99; settle(!!G.q.opts[p.lane].ok); };
+const settle = (ok, door) => { // 一题见分晓。door：连环门里出错的那一道
+  const p = G.p, q = G.q, chain = G.kind === 'chain', o = chain ? door : q.opts[p.lane], wager = p.bet; if (chain) G.think = 3; p.ok = ok; cross(p); G.combo = p.combo; G.maxCombo = Math.max(G.maxCombo, G.combo); const words = ok ? reward(wager) : ''; G.log.push({ q, pick: o, ok, old: q.old, doors: G.doors }); p.beats = []; p.bet = false; if (!ok) p.dur = wager ? BET_NO : chain ? TUBE_NO - G.di * .4 : TUBE_NO; // 连环门撞对得越多，困得越短
   if (ok && wager) { p.v = top(p); p.burst = BET_BURST; kick(1, 4); if (++G.betWins === 3) { fx.coins(3.5); egg('coin', '落袋为安'); } } else kick(ok ? .6 + heatOf(p) * .4 : .35, ok ? 2 + Math.round(heatOf(p) * 4) : 1); // 加注答对，当场起飞
-  gateHit = { ok: q.opts.findIndex(x => x.ok), at: p.lane, t: 0 }; if (!ok) fx.burst(me.g.position, 46, { power: 10, vz: -SLOW, kind: 2, size: 1.2, g: 5 });
-  p.leg++; paintSky(night() ? NIGHT : SUBJECTS[G.qs[p.leg].sub]); me.skin(p.leg + 1, G.qs[p.leg].old);
-  const right = q.opts.find(x => x.ok), t = $('toast'); [...$('answers').children].forEach((b, i) => b.className = q.opts[i].ok ? 'ok' : i === p.lane ? 'no' : ''); $('answers').className = 'done'; $('card').className = 'away'; hint('');
-  if (!ok) tip('beat', '光环套住球时，点一下挣脱');
-  if (!ok) { t.innerHTML = `<small>正确答案</small><b>${esc(right.t)}</b><p>${esc(right.why)}</p><p class="x">你选了${esc(o.t)}：${esc(o.why)}</p>`; t.className = 'on bad'; }
+  if (!chain) gateHit = { ok: q.opts.findIndex(x => x.ok), at: p.lane, t: 0 }; if (G.kind === 'air' && ok) { p.jump = .8; p.burst = Math.max(p.burst, .9); } // 踩中蹦床，弹起来
+  if (!ok) fx.burst(me.g.position, 46, { power: 10, vz: -SLOW, kind: 2, size: 1.2, g: 5 });
+  p.leg++; me.skin(p.leg + 1, false); jobs.push(() => me.prep(p.leg + 2, false));
+  const t = $('toast'); [...$('answers').children].forEach((b, i) => { b.className = chain ? (door && i === door.lane ? 'no' : '') : q.opts[i].ok ? 'ok' : i === p.lane ? 'no' : ''; }); $('answers').className = 'done ' + G.kind; $('card').className = 'away'; hint('');
+  if (!ok) { tip('beat', '光环套住球时，点一下挣脱'); const right = !chain && q.opts.find(x => x.ok); t.innerHTML = chain ? `<small>${o.ok ? '这个该撞' : '这个该躲'}</small><b>${esc(o.t)}</b><p>${esc(o.why)}</p>` : `<small>正确答案</small><b>${esc(right.t)}</b><p>${esc(right.why)}</p><p class="x">你选了${esc(o.t)}：${esc(o.why)}</p>`; t.className = 'on bad'; }
   judge(ok, words); if (ok) fx.burst(me.g.position, 50 + heatOf(p) * 90, { power: 14 + heatOf(p) * 8, vz: -20, kind: 1, gold: G.combo < 5, size: 1.3, g: 8 });
   ok ? sfx.ok(G.combo) : sfx.no(); buzz(ok ? 25 : [60, 50, 60]);
   save.seen[q.id] = save.games; save.right[q.id] = ok ? (save.right[q.id] || 0) + 1 : 0; // 第几局见过、连着答对几次，抽题时用
@@ -442,6 +489,8 @@ const move = (r, dt, k) => { // 一个选手往前走。下坡更快，弯道内
   if (r.done) r.v *= Math.exp(-1.3 * dt); // 冲线后滑行
   else if (stuck) r.v += (SLOW - r.v) * (1 - Math.exp(-7 * dt));
   else if (r.phase === 'ok') r.v += (top(r) - r.v) * go;
+  else if (r === G.p && !r.free && G.kind === 'chain') r.v += (r.base + 4 - r.v) * Math.min(1, dt * 2.5); // 连环门里匀速，好看清
+  else if (r === G.p && !r.free && G.kind === 'air' && r.sel === null) r.v += ((G.gateS - G.leapS) / FLY / way - r.v) * Math.min(1, dt * 5); // 飞在空中，落地时间固定
   else if (r.brake > 0) { r.brake -= dt; r.v += (Math.min(r.v, V0) - r.v) * (1 - Math.exp(-14 * dt)); }
   else r.v += r.sel === null ? (r.base - r.v) * Math.min(1, dt * 2) : (top(r) - r.v) * go;
   { const w = 11, to = LANE[r.lane], d = r.x - to, j = (r.vx + w * d) * dt, e = Math.exp(-w * dt); r.vx = (r.vx - w * j) * e; r.x = to + (d + j) * e; } // 临界阻尼：起步和收尾都顺
@@ -457,7 +506,7 @@ const pA = V(), pB = V(), span = (a, b) => { const s = (a.s + b.s) / 2, x = (a.x
 const apart = (a, b) => { const q = need2(a, b), dx = a.x - b.x; return q <= dx * dx ? 0 : Math.sqrt(q - dx * dx) / span(a, b); }; // 前后要错开多少
 const touch = (a, b) => { const q = need2(a, b); return q > 0 && Math.abs(a.s - b.s) < 9 && at(a.x, a.s, RB, pA).distanceToSquared(at(b.x, b.s, RB, pB)) < q; }; // 按真实位置量
 const collide = () => {
-  const p = G.p, all = [p, ...G.ai], tight = r => { const d = G.gateS - r.s; return G.up && d > -4 && d < 26; }; // 光门前不往旁边让，免得蹭到门柱
+  const p = G.p, all = [p, ...G.ai], tight = r => { const d = G.gateS - r.s; return (G.up || G.doors) && d > -4 && d < 26; }; // 光门前不往旁边让，免得蹭到门柱
   for (let it = 0; it < 3; it++) for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i], b = all[j], ds = b.s - a.s; if (Math.abs(ds) > 9) continue; const q = need2(a, b), dz = ds * span(a, b), dx = b.x - a.x; if (q <= 0 || dz * dz + dx * dx >= q) continue;
     if (a === p) { if (!b.bump) { const f = Math.max(0, (p.v * (1 + .45 * p.bk) - b.v) / VMAX); at((a.x + b.x) / 2, (a.s + b.s) / 2, RB, tmp); fx.burst(tmp, 8 + f * 22 | 0, { power: 5 + f * 8, vz: -p.v * .7, kind: 1, size: .7 }); sfx.bump(f); buzz(10); punch = Math.max(punch, .15 + f * .3); if (ds > 0 && !b.done && b.phase !== 'tube') b.v = Math.min(VMAX, b.v + f * 14); foul(b); } b.bump = .45; } // 撞上时溅出火花，前面的球被顶快一点
@@ -475,6 +524,10 @@ const step = dt => {
     if (!G.beat || Math.ceil(G.count / .8) !== G.beat) { G.beat = Math.ceil(G.count / .8); sfx.tick(); const t = $('toast'); t.innerHTML = `<b class="n">${G.beat}</b>`; t.className = ''; void t.offsetWidth; t.className = 'on beat'; }
     G.count -= dt; if (G.count <= 0) { sfx.go(); showQuestion(); if (G.perfect) { G.p.v = VMAX; G.p.burst = 1; kick(1, 3); shout('完美起跑'); sfx.dash(); } } else if (save.tips.pick) tip('go', '数到 1，在出发那一瞬点一下'); return;
   }
+  { // 慢镜头：全场连同计时一起变慢，看完一选就恢复；拖太久也会恢复
+    G.real += dt; const p = G.p, slow = G.kind === 'slow' && p.phase === 'run' && !p.free && p.sel === null && G.slowT < SLOWMO / G.k; if (slow) { if (G.slowT % 1.1 + dt >= 1.1) sfx.heart(); G.slowT += dt; if (G.slowT >= SLOWMO / G.k) sfx.snap(); }
+    G.warp += ((slow ? WARP : 1) - G.warp) * (1 - Math.exp(-(slow ? 9 : 12) * dt)); dt *= G.warp;
+  }
   const n = Math.max(1, Math.ceil(dt * 80)); for (let i = 0; i < n && mode === 'race'; i++) tick(dt / n); // 走小步，快球不会一步跨过慢球
 };
 const coast = dt => { const n = Math.max(1, Math.ceil(dt * 80)); for (let i = 0; i < n; i++) { [G.p, ...G.ai].forEach(r => move(r, dt / n, G.k)); collide(); } }; // 冲线后各自滑行到停
@@ -489,13 +542,12 @@ const tick = dt => {
   { const a = tr.air(p.s); if (a && !p.air) { p.air = a; p.trick = false; p.jump = 0; kick(.55, 1); sfx.fall(); tip('fall', '坠落时往上滑，来个空翻'); } else if (!a && p.air) { p.air = null; kick(.95, 3); sfx.land(); buzz(35); fx.burst(at(p.x, p.s, .4, tmp), 46, { power: 15, vz: -p.v * .7, kind: 2, size: 1.1, g: 12 }); } }
   p.flip = Math.max(0, p.flip - dt * 1.5); if (p.s > 500 && p.phase === 'run' && tr.feat(p.s + 16)?.k === 'hairpin') tip('inner', '弯道走内侧，路更短');
   while (p.s >= tr.arches[G.arch]) { G.arch++; if (height(p) > 1.7) { G.hue = 4; p.burst = Math.max(p.burst, .7); kick(.8, 3); egg('arch', '穿虹'); } } // 跃起穿过彩虹
-  G.hue = Math.max(0, G.hue - dt); if (gateHit && G.up && p.s > G.gateS + 34) { G.up = false; const n = p.leg; jobs.push(() => { if (G && p.leg === n) writeGate(n); }); } // 门已经在身后，收起来换字
-  if (p.phase === 'run' && !p.free && !G.up && p.s > G.gateS - 130) raiseGate();
-  if (G.whaleT < 0 && p.s > G.whaleS) { G.whaleS = 1e9; G.whaleT = 0; }
+  G.hue = Math.max(0, G.hue - dt); if (gateHit && G.up && p.s > gate.at + 34) G.up = false; // 门已经在身后，收起来
+  if (p.s > G.zooS && !zoo.on && p.s < FIN - 300 && !tr.side(p.s)) { G.zooS = p.s + 420 + Math.random() * 180; const id = G.zoo.shift(); G.zoo.push(id); zoo.show(id, me.g.position, tr.flat(p.s)); }
   for (const t of G.stars) if (!t.got && Math.abs(p.s - t.s) < 2.4 && Math.abs(p.x - LANE[t.lane]) < 1.5 && (!t.high || height(p) > 1.5)) { t.got = true; fx.burst(at(LANE[t.lane], t.s, t.high ? 4.6 : 1.5, tmp), 16, { power: 8, vz: -p.v * .8, gold: true, size: .8 }); G.score += t.high ? 40 : 20; gain(t.high ? 2 : 1); }
   if (p.s >= FIN) { p.done = G.time; p.phase = 'run'; return finish(); }
-  if (p.phase === 'run' && !p.free && p.s >= G.gateS) land();
-  else if (p.phase !== 'run' && p.tube >= p.dur) { if (G.carry) { G.carry = false; p.v = top(p); p.burst = BET_BURST; kick(1, 4); } showQuestion(); }
+  if (p.phase === 'run' && p.free) { if (p.s >= G.askS) ask(G.next); } else if (p.phase === 'run') { if (p.s >= G.gateS) G.kind === 'chain' ? passDoor() : land(); }
+  else if (p.tube >= p.dur) { if (G.carry) { G.carry = false; p.v = top(p); p.burst = BET_BURST; kick(1, 4); } showQuestion(); }
   G.ai.forEach((r, i) => { const lead = progress(p) - progress(r); if (lead > 3 && G.over[i] < 0 && p.s > 150) { score(50, `超过${r.name}`); sfx.pass(); G.over[i] = 1; } else if (lead < -12) G.over[i] = -1; }); // 从后面真正追过去才算
   G.rank = 1 + G.ai.filter(r => progress(r) > progress(p)).length;
 };
@@ -520,7 +572,7 @@ const finish = () => {
   tally(was, levelOf(save.xp), total, rank, mult, dayNow, fresh, had, right);
   $('orank').textContent = `第${rank}名`; $('otime').textContent = fmt(p.done); $('osum').textContent = `${G.log.length} 题对 ${right}，` + (!old ? '下次和这颗影子球比' : diff < 0 ? `快了 ${(-diff).toFixed(1)} 秒，新纪录` : `离最好成绩差 ${diff.toFixed(1)} 秒`);
   $('beads').innerHTML = G.log.map((l, i) => `<button class="${l.ok ? 'ok' : 'no'}" aria-label="第${i + 1}题，${l.ok ? '对' : '错'}">${i + 1}</button>`).join('');
-  const log = G.log, show = i => { const l = log[i], a = l.q.opts.find(o => o.ok); [...$('beads').children].forEach((b, k) => b.setAttribute('aria-current', k === i)); $('detail').innerHTML = `<p class="q">${esc(l.q.q)}</p><b>${esc(a.t)}</b><p>${esc(a.why)}</p>${l.ok ? '' : `<p class="x">你选了${esc(l.pick.t)}，${esc(l.pick.why)}</p>`}`; $('detail').className = ''; void $('detail').offsetWidth; $('detail').className = 'in'; };
+  const log = G.log, show = i => { const l = log[i], a = l.q.opts?.find(o => o.ok), list = ok => l.q.items.filter(o => o.ok === ok).map(o => o.t).join('、'); [...$('beads').children].forEach((b, k) => b.setAttribute('aria-current', k === i)); $('detail').innerHTML = l.q.items ? `<p class="q">${esc(l.q.q)}</p><b class="list">${esc(list(true))}</b><p>不是：${esc(list(false))}</p>${l.ok ? '' : `<p class="x">${l.pick.ok ? '你漏了' : '你撞了'}${esc(l.pick.t)}，${esc(l.pick.why)}</p>`}` : `<p class="q">${esc(l.q.q)}</p><b>${esc(a.t)}</b><p>${esc(a.why)}</p>${l.ok ? '' : `<p class="x">你选了${esc(l.pick.t)}，${esc(l.pick.why)}</p>`}`; $('detail').className = ''; void $('detail').offsetWidth; $('detail').className = 'in'; };
   [...$('beads').children].forEach((b, i) => b.onclick = () => show(i)); if (log.length) show(Math.max(0, log.findIndex(l => !l.ok))); else $('detail').innerHTML = '';
   $('hud').hidden = true; $('over').hidden = false;
 };
@@ -532,6 +584,7 @@ let homeS = 0, homeOut = false, homeX = 0, hop = 0, hopDir = 1, hm = 1;
 const spin = (b, v, dt, low) => { b.a = (b.a || 0) + v * dt * .22; b.ball.rotation.set((low ? -.1 : -.42) + Math.sin(b.a) * .16, -.72 + Math.sin(b.a * .6) * .14, -.18 + Math.cos(b.a) * .08); }; // 数字始终朝向镜头，只做滚动的晃动
 const ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }, text = (e, t) => { t = '' + t; if (e.textContent !== t) e.textContent = t; }; let homeCss = '';
 const draw = (dt, now) => {
+  const warp = mode === 'race' && G ? G.warp : 1, wdt = dt * warp; slowK = mode === 'race' ? clamp((1 - warp) / (1 - WARP), 0, 1) : 0;
   { const p = G?.p, want = !p || G.count > 0 || mode !== 'race' ? 0 : Math.max(p.bk, p.phase === 'tube' ? (p.skip > 0 ? .85 : 0) : clamp((p.v - V0) / (VMAX - V0), 0, 1) * .3, p.phase === 'ok' ? .62 + heat * .3 : 0, p.phase === 'tube' ? 0 : heat * .42, p.air ? .55 : 0, sideK * .75, p.in > .09 ? .42 : 0); boost += (want - boost) * (1 - Math.exp(-(want > boost ? 11 : 3) * dt)); punch *= Math.exp(-3.6 * dt); heat += ((p && mode === 'race' ? heatOf(p) : 0) - heat) * (1 - Math.exp(-2.2 * dt)); }
   if (jobs.length) jobs.shift()();
   const p = G?.p; let speed = V0, z;
@@ -539,40 +592,42 @@ const draw = (dt, now) => {
     z = -homeS; hop = Math.max(0, hop - dt * 1.7); setBall(me, homeX += (0 - homeX) * (1 - Math.exp(-7 * dt)), homeS, Math.sin(hop * Math.PI) * 1.5); fx.face(me.g.quaternion); fx.trail(me.g.position, 10 + hop * 9, dt); spin(me, 13, dt); me.ball.rotation.y += hop * hop * 6.28 * hopDir; rivalBalls.forEach(b => b.show(false)); ghostBall.show(false); }
   else if (p) {
     if (mode === 'over') coast(dt); else if (mode === 'race') roll3(p.s);
-    z = -p.s; speed = G.count <= 0 ? p.v * (1 + .45 * p.bk) * tr.push(p.s) * (p.skip > 0 ? 2 : 1) : 0;
+    z = -p.s; speed = G.count <= 0 ? p.v * (1 + .45 * p.bk) * tr.push(p.s) * (p.skip > 0 ? 2 : 1) * warp : 0;
     const swell = (b, r, h, lean) => { tr.quat(r.s, qt); setBall(b, r.x, r.s, h, lean); b.g.position.addScaledVector(pv.set(0, 1, 0).applyQuaternion(qt), RB * .8 * sideK); b.g.scale.setScalar(1 + sideK * .8); b.bubble.visible = r.phase === 'tube' && !r.done; if (b.bubble.visible) b.bubble.scale.setScalar(1 - .03 * Math.sin(now * .012)); }; // 翻滚圈里镜头远，球一起放大
     { const h = height(p); swell(me, p, h, -p.vx * .012); fx.face(qt); const gd = !p.air; for (const m of me.ground) m.visible = gd; me.sh.position.y = -RB + .06 - h; const sq = p.jump > 0 ? 1 + Math.cos((1 - p.jump / .8) * Math.PI * 2) * -.12 : 1; me.g.scale.multiply(pv.set(1 / Math.sqrt(sq), sq, (1 / Math.sqrt(sq)) * (1 + .3 * p.bk))); fx.u.wide.value = 1 + sideK * 1.3 + heat * .45; fx.u.wide2.value = 1 + sideK * 1.4 + heat * .7; fx.trail(me.g.position, 7 + heat * 12 + sideK * 20 + Math.max(0, p.v - V0) * .35 + p.bk * 14, dt); }
-    spin(me, speed, dt); if (p.flip > 0) me.ball.rotation.x -= ease(1 - p.flip) * 12.566;
-    G.ai.forEach((r, i) => { const b = rivalBalls[i]; if (r.s < p.s - 7.5 || r.s > p.s + 260) return b.show(false); swell(b, r, r.hit > 0 ? Math.abs(Math.sin(r.hit * 6)) * 1.6 : 0); if (r.hit > 0) { b.ball.rotation.z += dt * 14; } b.drag(Math.max(2, 4 + (r.v - V0) * .4)); spin(b, r.v, dt); b.fade(clamp((r.s - p.s + 7.5) / 4, 0, 1)); });
+    spin(me, speed, dt); if (p.flip > 0) me.ball.rotation.x -= ease(1 - p.flip) * 12.566; dim += ((mode === 'race' && p.phase === 'run' && !p.free && G.kind !== 'chain' ? .6 : 0) - dim) * (1 - Math.exp(-6 * dt)); // 看题的时候对手淡一点
+    G.ai.forEach((r, i) => { const b = rivalBalls[i]; if (r.s < p.s - 7.5 || r.s > p.s + 260) return b.show(false); swell(b, r, r.hit > 0 ? Math.abs(Math.sin(r.hit * 6)) * 1.6 : 0); if (r.hit > 0) { b.ball.rotation.z += dt * 14; } b.drag(Math.max(2, 4 + (r.v - V0) * .4)); spin(b, r.v, wdt); b.fade(Math.min(clamp((r.s - p.s + 7.5) / 4, 0, 1), 1 - dim)); });
     let gs = -1; if (G.ghost && mode !== 'over' && G.count <= 0) { const f = G.time * 2, i = f | 0; if (i + 1 < G.ghost.length) gs = G.ghost[i] + (G.ghost[i + 1] - G.ghost[i]) * (f - i); }
     if (gs > p.s - 11 && gs < p.s + 260) { setBall(ghostBall, 8.22, gs, .25); ghostBall.drag(5); spin(ghostBall, V0, dt); } else ghostBall.show(false); // 影子球走路边的斜坡，不和别人抢道
   }
   drawGate(dt, now);
   starMesh.visible = !!p && mode !== 'home'; if (starMesh.visible) { let i = 0; for (const t of G.stars) if (!t.got && t.s > p.s - 14 && t.s < p.s + 230 && i < 24) { const k = (t.high ? 1.35 : 1) * ease((p.s + 230 - t.s) / 50); mat4.compose(at(LANE[t.lane], t.s, (t.high ? 4.6 : 1.5) + Math.sin(now * .004 + t.s) * .15, tmp), tr.quat(t.s, qt).multiply(qr.setFromAxisAngle(UP, now * .003 + t.s)), tan.set(k, k, k)); starMesh.setMatrixAt(i++, mat4); } starMesh.count = i; starMesh.instanceMatrix.needsUpdate = true; }
-  whale.visible = !!p && G.whaleT >= 0 && G.whaleT < 9 && G.dive < 1.5 && G.count <= 0 && mode !== 'home'; if (whale.visible && mode !== 'pause') G.whaleT += dt;
+  if (p && mode !== 'pause') zoo.step(wdt * .5 + dt * .5, me.g.position, tr.flat(p.s), cam.aspect > 1); else if (!p) zoo.hide();
+  if (zoo.on?.spout && Math.random() < dt * 26) { zoo.on.g.localToWorld(tmp.copy(zoo.on.spout)); fx.burst(tmp, 1, { power: 3.5, vz: 0, kind: 2, size: .9, g: 7 }); } // 云鲸喷水
   fadeSky(dt); flows.forEach(({ t }, i) => { t.offset.x -= dt * (.35 + i * .08 + boost * 1.6); }); neon.forEach((m, i) => { m.position.y = m.userData.y + Math.sin(now * .0011 + i * 2) * .7; m.rotation.z = Math.sin(now * .0008 + i) * .06; m.material.opacity = calm ? 1 : Math.sin(now * .013 + i * 9) * Math.sin(now * .0021 + i * 5) > .93 ? .35 : 1; });
   hazes.forEach(m => { m.rotation.y = Math.atan2(cam.position.x - m.position.x, cam.position.z - m.position.z); }); at(0, -z - 14, Math.sin(now * .0004) * 1.5 - 2, dust.position); tr.quat(12 - z, dust.quaternion); { const a = dustG.attributes.position; for (let i = 0; i < DN; i++) { let Z = a.getZ(i) + speed * dt * .9; if (Z > 2) Z -= 100; a.setZ(i, Z); } a.needsUpdate = true; }
-  { const nb = p?.phase === 'tube' && mode !== 'over' ? BEATS.findIndex((b, i) => !p.beats[i] && p.tube < b + BEAT_WIN) : -1, gap = nb < 0 ? 9 : BEATS[nb] - p.tube; beatRing.visible = gap < 1.7; if (beatRing.visible) { const S = p.s + gap * SLOW, on = Math.abs(gap) < BEAT_WIN; at(p.x, S, RB + .3, beatRing.position); tr.quat(S, beatRing.quaternion); beatRing.scale.setScalar((on ? 1.25 : 1.1) * ease((1.7 - gap) * 4)); beatRing.material.color.set(on ? '#ff5f9a' : '#ffb23e'); } } // 光环立在前面的路上，球滚过去
+  { const nb = p?.phase === 'tube' && mode !== 'over' ? BEATS.findIndex((b, i) => !p.beats[i] && b < p.dur - .2 && p.tube < b + BEAT_WIN) : -1, gap = nb < 0 ? 9 : BEATS[nb] - p.tube; beatRing.visible = gap < 1.7; if (beatRing.visible) { const S = p.s + gap * SLOW, on = Math.abs(gap) < BEAT_WIN; at(p.x, S, RB + .3, beatRing.position); tr.quat(S, beatRing.quaternion); beatRing.scale.setScalar((on ? 1.25 : 1.1) * ease((1.7 - gap) * 4)); beatRing.material.color.set(on ? '#ff5f9a' : '#ffb23e'); } } // 光环立在前面的路上，球滚过去
   {
     const cs = -z, tight = (tr.tight(cs - 5) + tr.tight(cs) + tr.tight(cs + 6)) / 3, ahead = 16 - tight * 9, tx = (p && mode !== 'home' ? p.x : 0) * .62; camX += (tx - camX) * (1 - Math.exp(-6 * dt));
     hm += ((mode === 'home' ? 1 : 0) - hm) * (1 - Math.exp(-3 * dt)); const wide = cam.aspect > 1, L1 = (a, b) => a + (b - a) * hm, back = L1(12.5, 7.6) + boost * 1.6 + punch * 1.8 , sh = calm || !p ? 0 : boost * .07 + punch * .2; at(camX + Math.sin(now * .043) * sh + Math.sin(now * .071) * sh * .6, cs - back * (1 - tight * .2), (L1(7.4, 3.5) - boost * .9) * (1 - tight * .18) + Math.sin(now * .057 + 2) * sh, cam.position); cam.up.set(0, 1, 0).applyQuaternion(tr.quat(cs - 3, qt)); cam.lookAt(at(camX * .9, cs + ahead, L1(wide ? -1.4 : .2, wide ? .1 : 1.6) + tight * .8, tan));
     const sc = p && mode !== 'home' && !calm ? tr.side(cs) : null; sideK = sc ? ease((cs - sc.a + 8) / 32) * ease((sc.b + 4 - cs) / 38) : 0; if (sideK > 0) { qr.copy(cam.quaternion); tmp.copy(cam.position); cam.position.copy(sc.eye); cam.up.set(0, 1, 0); cam.lookAt(tan.lerpVectors(sc.c, me.g.position, .3).add(pv.set(0, wide ? -7 : -3, 0))); cam.position.lerpVectors(tmp, sc.eye, sideK); cam.quaternion.slerpQuaternions(qr, qt.copy(cam.quaternion), sideK); } // 翻滚圈：镜头滑到圈外看全景 cam.rotateZ(calm ? 0 : (camX - tx) * .035 - .02 + Math.sin(now * .037) * punch * .012);
   }
-  const zoom = p && mode !== 'home' && p.phase === 'run' && G.up ? clamp(1 - (G.gateS + z - 16) / 60, 0, 1) : 0, f = innerFov * (1 - zoom * .14) * (1 - hm * .22) + (calm ? 0 : boost * 10 + punch * 8); fov += (f - fov) * (1 - Math.exp(-9 * dt)); cam.fov = fov; cam.updateProjectionMatrix(); sky.position.copy(cam.position);
-  if (whale.visible) { cam.updateMatrixWorld(); const t = G.whaleT / 9, d = 58; tmp.set(1.35 - t * 2.7, (cam.aspect > 1 ? .3 : .36) + Math.sin(now * .0016) * .03, .5).unproject(cam).sub(cam.position).normalize().multiplyScalar(d); whale.position.copy(cam.position).add(tmp); whale.quaternion.copy(cam.quaternion); whale.rotateZ(Math.sin(now * .0022) * .08); if (G.dive > 0) { G.dive += dt; const k = clamp(G.dive / 1.5, 0, 1); whale.position.y += Math.sin(k * Math.PI) * 7 - k * k * 16; whale.rotateZ(k * k * 1.5); whale.scale.setScalar(1 + Math.sin(k * Math.PI) * .7); if (Math.random() < dt * 90) fx.burst(whale.position, 2, { power: 16, vz: -speed, kind: 1, gold: true, size: 1.6, g: 14 }); } else whale.scale.setScalar(1); }
+  const zoom = p && mode !== 'home' && p.phase === 'run' && G.up && G.kind !== 'air' ? clamp(1 - (G.gateS + z - 16) / 60, 0, 1) * (1 - slowK) : 0, f = innerFov * (1 - zoom * .14 + slowK * -.1) * (1 - hm * .22) + (calm ? 0 : boost * 10 + punch * 8); fov += (f - fov) * (1 - Math.exp(-9 * dt)); cam.fov = fov; cam.setViewOffset(100 * cam.aspect, 100, 0, (1 - hm) * (cam.aspect > 1 ? 17 : 5 + clamp((cam.aspect - .46) * 40, 0, 4)), 100 * cam.aspect, 100); cam.updateProjectionMatrix(); // 把球往上挪一点，给题目让出地方；屏幕越矮挪得越多
+  sky.position.copy(cam.position);
   const so = calm ? 0 : clamp((speed - 45) / 34, 0, 1) * (.22 + boost * .4 + heat * .25); streak.material.opacity += (so - streak.material.opacity) * (1 - Math.exp(-7 * dt)); streak.visible = streak.material.opacity > .02;
   if (streak.visible) { const low = 1 - tr.tight(-z + 10) * .5; sl.forEach((a, i) => { a[2] -= speed * 1.6 * dt; if (a[2] < 0) a[2] += 90; const S = a[2] - z - 14; mat4.compose(at(camX + a[0], S, a[1] * low, tmp), tr.quat(S, qt), tan.set(1, 1, 7 + boost * 20)); streak.setMatrixAt(i, mat4); }); streak.instanceMatrix.needsUpdate = true; }
   if (mode === 'race') {
     [...$('dots').children].forEach((e, i) => { e.style.transform = `translateX(${(clamp((i < 4 ? G.ai[i] : p).s / FIN, 0, 1) * 100).toFixed(1)}%)`; });
     if (G.shown !== G.combo) { G.shown = G.combo; const c = $('combo'); c.textContent = G.combo > 1 ? `连对${G.combo}` : ''; c.className = ''; void c.offsetWidth; c.className = 'pop'; } $('hud').style.setProperty('--heat', heat.toFixed(2));
     if (G.shownScore !== G.score) { G.shownScore += Math.ceil((G.score - G.shownScore) * Math.min(1, dt * 9)); text($('score'), G.shownScore); }
+    if (p.phase === 'run' && !p.free) $('hud').style.setProperty('--left', (G.kind === 'slow' ? clamp(1 - G.slowT / (SLOWMO / G.k), 0, 1) : clamp((G.gateS - p.s) / (G.kind === 'air' ? G.gateS - G.leapS : (DOOR + .3) * (p.base + 4) * G.k), 0, 1)).toFixed(3)); $('hud').style.setProperty('--slowk', slowK.toFixed(2)); // 题目下面那条线：还剩多少时间
     text($('rank'), G.rank); text($('clock'), fmt(G.time));
-    if (p.phase === 'run' && p.sel !== null) $('answers').children[p.sel].style.setProperty('--b', clamp((p.v - V0) / (VMAX - V0) / .95, 0, 1).toFixed(2));
+    if (p.phase === 'run' && !p.free && p.sel !== null) $('answers').children[p.sel].style.setProperty('--b', clamp((p.v - V0) / (VMAX - V0) / .95, 0, 1).toFixed(2));
     $('hud').style.setProperty('--slip', p.phase === 'run' ? p.slipT.toFixed(2) : 0); $('hud').classList.toggle('ready', p.phase === 'run' && p.slipT >= 1);
   }
   fx.u.boost.value = boost; fx.u.rain.value += ((G?.hue > 0 ? 1 : clamp((heat - .3) * 1.5, 0, 1)) - fx.u.rain.value) * (1 - Math.exp(-5 * dt)); fx.ribbon.visible = me.g.visible; me.trail.visible = false;
-  fx.update(dt, me.g.position, G && (G.count > 0 || mode !== 'race') ? 0 : 9 + boost * 95 + heat * 80 + (p ? Math.min(40, Math.abs(p.vx) * 1.6) + (p.in > .09 ? 60 : 0) : 0), speed, canvas.height); if (night() && mode !== 'over' && Math.random() < dt * .7) fx.send(cam.position, Math.random() * 60 - 20, 26 + Math.random() * 12, -82, -46, -20, -speed * .8, 0, 1.1, 3.2, 1); // 深夜有流星
-  tmp.copy(me.g.position).project(cam); pOut.uniforms.ctr.value.set(tmp.x * .5 + .5, tmp.y * .5 + .5); pOut.uniforms.rad.value = calm ? 0 : (clamp(boost - .3, 0, 1) * .16 + punch * .12) * (1 - sideK * .9); pOut.uniforms.asp.value = cam.aspect;
+  fx.update(wdt, me.g.position, G && (G.count > 0 || mode !== 'race') ? 0 : 9 + boost * 95 + heat * 80 + (p ? Math.min(40, Math.abs(p.vx) * 1.6) + (p.in > .09 ? 60 : 0) : 0), speed, canvas.height); if (night() && mode !== 'over' && Math.random() < dt * .7) fx.send(cam.position, Math.random() * 60 - 20, 26 + Math.random() * 12, -82, -46, -20, -speed * .8, 0, 1.1, 3.2, 1); // 深夜有流星
+  tmp.copy(me.g.position).project(cam); pOut.uniforms.ctr.value.set(tmp.x * .5 + .5, tmp.y * .5 + .5); pOut.uniforms.rad.value = calm ? 0 : (clamp(boost - .3, 0, 1) * .16 + punch * .12) * (1 - sideK * .9); pOut.uniforms.asp.value = cam.aspect; pOut.uniforms.slow.value = slowK;
   render();
   if (mode === 'home') { tmp.copy(me.g.position).project(cam); const r0 = RB / Math.tan(cam.fov * Math.PI / 360) / cam.position.distanceTo(me.g.position) * 50; const css = `--x:${(tmp.x * 50 + 50).toFixed(2)}%;--y0:${(50 - tmp.y * 50).toFixed(2)}%;--r0:${r0.toFixed(2)}cqh`; if (css !== homeCss) $('home').style.cssText = homeCss = css; }
 };
@@ -584,7 +639,7 @@ const canPost = !!R.extensions.get('EXT_color_buffer_float') || !!R.extensions.g
 const rt = { main: new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }), a: new T.WebGLRenderTarget(4, 4, half), b: new T.WebGLRenderTarget(4, 4, half), c: new T.WebGLRenderTarget(4, 4, half), d: new T.WebGLRenderTarget(4, 4, half) };
 const tx = () => ({ value: null }), pBright = pass('uniform sampler2D t; void main(){ vec3 c = min(texture2D(t, v).rgb, vec3(3.)); float m = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(.62, 1.15, m), 1.); }', { t: tx() });
 const pBlur = pass('uniform sampler2D t; uniform vec2 d; void main(){ vec3 c = texture2D(t, v).rgb * .227; c += (texture2D(t, v + d * 1.385).rgb + texture2D(t, v - d * 1.385).rgb) * .316; c += (texture2D(t, v + d * 3.231).rgb + texture2D(t, v - d * 3.231).rgb) * .0703; gl_FragColor = vec4(c, 1.); }', { t: tx(), d: { value: new T.Vector2() } });
-const pOut = pass(`uniform sampler2D t, g1, g2; uniform vec2 ctr; uniform float rad, asp;
+const pOut = pass(`uniform sampler2D t, g1, g2; uniform vec2 ctr; uniform float rad, asp, slow;
 void main(){ vec2 c = v - .5; float q = dot(c, c); vec2 s = c * q * .006;
   vec3 k = vec3(texture2D(t, v + s).r, texture2D(t, v).g, texture2D(t, v - s).b);
   if (rad > .004) { // 径向拉丝：离球越远拖得越长，两端分出一点彩边
@@ -592,7 +647,7 @@ void main(){ vec2 c = v - .5; float q = dot(c, c); vec2 s = c * q * .006;
     if (m > .01) { for (int i = 0; i < 9; i++) { float x = (float(i) + j) / 9.; vec3 h = vec3(.35 + x, 1., 1.35 - x); a += min(texture2D(t, v - d * rad * m * x).rgb, vec3(2.)) * h; w += h; } k = mix(k, a / w, min(1., m * 1.6)); } }
   vec3 g = clamp(texture2D(g1, v).rgb * .16 + texture2D(g2, v).rgb * .22, 0., 1.); k = 1. - (1. - clamp(k, 0., 1.)) * (1. - g); // 柔光
   k = mix(k * 12.92, 1.055 * pow(max(k, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(.0031308, k));
-  float l = dot(k, vec3(.3, .59, .11)); k = mix(vec3(l), k, 1.22); k = mix(k, vec3(1., .93, .96), smoothstep(.2, .7, q) * .35); gl_FragColor = vec4(k, 1.); }`, { t: tx(), g1: tx(), g2: tx(), ctr: { value: new T.Vector2(.5, .5) }, rad: { value: 0 }, asp: { value: 1 } });
+  float l = dot(k, vec3(.3, .59, .11)); k = mix(vec3(l), k, 1.22 - slow * .75 * smoothstep(.02, .2, dot((v - ctr) * vec2(asp, 1.), (v - ctr) * vec2(asp, 1.)))); k = mix(k, k * vec3(.86, .8, 1.) + vec3(.05, .03, .09), slow * .55 * smoothstep(.03, .3, q)); k = mix(k, vec3(1., .93, .96), smoothstep(.2, .7, q) * .35); gl_FragColor = vec4(k, 1.); }`, { t: tx(), g1: tx(), g2: tx(), ctr: { value: new T.Vector2(.5, .5) }, rad: { value: 0 }, asp: { value: 1 }, slow: { value: 0 } });
 let post = canPost;
 const blit = (m, src, dst) => { if (src) m.uniforms.t.value = src.texture; quad.material = m; R.setRenderTarget(dst); R.render(qs, qc); };
 const blur = (a, b) => { const d = pBlur.uniforms.d.value; d.set(1 / a.width, 0); blit(pBlur, a, b); d.set(0, 1 / a.height); blit(pBlur, b, a); };
@@ -607,7 +662,7 @@ const fit = () => {
   const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
   R.setPixelRatio(Math.min(devicePixelRatio || 1, quality)); R.setSize(w, h, false); cam.aspect = w / h;
   const pw = canvas.width, ph = canvas.height, z = (a, k) => a.setSize(Math.max(2, pw / k | 0), Math.max(2, ph / k | 0)); z(rt.main, 1); z(rt.a, 4); z(rt.b, 4); z(rt.c, 12); z(rt.d, 12);
-  innerFov = clamp(2 * Math.atan(Math.tan(26 * Math.PI / 180) / cam.aspect) * 180 / Math.PI, cam.aspect > 1 ? 60 : 50, 92); // 保证三条车道都进画面
+  innerFov = clamp(2 * Math.atan(Math.tan(26 * Math.PI / 180) / cam.aspect) * 180 / Math.PI, cam.aspect > 1 ? 66 : 50, 92); // 保证三条车道都进画面
 };
 let quality = 2, slowFrames = 0, last = 0;
 new ResizeObserver(fit).observe(canvas);
@@ -629,7 +684,7 @@ const refreshHome = () => {
 };
 const faceBall = () => { const c = { cat: ['#ffb07a', '#ff8fc0'], gold: ['#ffc23d', '#ff9a4a'], mint: ['#4fcfa8', '#7cc6f5'], night: ['#8a6cf0', '#5fa8f5'], candy: ['#ff7f7a', '#ffc27a'], onyx: ['#ffc65a', '#c46a9a'] }[look()] || ['#ff5f9a', '#b48cf5']; fx.colors(...c); me?.skin(nameOf(save.sub)[0], false); };
 const turnTo = d => { save.sub = near7(d); persist(); hop = 1; hopDir = d; homeX = d * 1.6; paintSky(skyOf(save.sub)); faceBall(); refreshHome(); const n = $('subName'); n.className = ''; void n.offsetWidth; n.className = d > 0 ? 'fromR' : 'fromL'; wakeAudio(); sfx.pick(); buzz(8); };
-const goHome = () => { mode = 'home'; G = null; wear = null; gateLeg = -1; finishG.visible = false; layTrack(makeTrack(['bend'], true)); $('hud').hidden = $('over').hidden = $('pause').hidden = true; $('home').hidden = false; homeS = 0; homeOut = false; canvas.style.opacity = 1; paintSky(skyOf(save.sub)); faceBall(); refreshHome(); };
+const goHome = () => { mode = 'home'; G = null; wear = null; zoo.hide(); finishG.visible = false; layTrack(makeTrack(['bend'], true)); $('hud').hidden = $('over').hidden = $('pause').hidden = true; $('home').hidden = false; homeS = 0; homeOut = false; canvas.style.opacity = 1; paintSky(skyOf(save.sub)); faceBall(); refreshHome(); };
 const pause = () => { if (mode === 'race') { mode = 'pause'; $('pause').hidden = false; } };
 $('prev').onclick = () => turnTo(-1); $('next').onclick = () => turnTo(1);
 let hx = null, swiped = false; // 首页左右滑选球，点球出发
@@ -651,7 +706,7 @@ let knock = 0, knockAt = 0; $('title').onclick = e => { const t = e.timeStamp; k
 let down = null; // 画面上点左中右，或左右滑，也能换道
 canvas.onpointerdown = e => {
   if (mode !== 'race' || !G) return; const r = canvas.getBoundingClientRect(), side = clamp((e.clientX - r.left) / r.width * 3 | 0, 0, 2); if (G.count > 0) return early(side); if (G.p.phase === 'tube') return tapTube();
-  if (whale.visible) { tmp.copy(whale.position).project(cam); const dx = (e.clientX - r.left) / r.width * 2 - 1 - tmp.x, dy = 1 - (e.clientY - r.top) / r.height * 2 - tmp.y; if (Math.abs(dx) < (cam.aspect > 1 ? .2 : .36) && Math.abs(dy) < .16) { G.dive = .001; gain(FULL); egg('whale', '云鲸'); return; } }
+  if (zoo.on && !zoo.played) { const a = zoo.on, hit = tmp.copy(a.root.position).project(cam), size = a.size * 2.2 / (cam.position.distanceTo(a.root.position) * Math.tan(cam.fov * Math.PI / 360)), dx = ((e.clientX - r.left) / r.width * 2 - 1 - hit.x) * cam.aspect, dy = 1 - (e.clientY - r.top) / r.height * 2 - hit.y; if (hit.z < 1 && dx * dx + dy * dy < size * size) { zoo.poke(); fx.burst(a.root.position, 60, { power: 16, vz: 0, kind: -1, gold: true, size: 1.6, g: 6, life: 1.5 }); if (a.id === 'whale') { gain(FULL); egg('whale', '云鲸'); } else { gain(2); sfx.poke(); buzz(15); score(80, a.name); } return; } } // 点到天上的动物，它翻个跟头送你星星
   for (const m of neon.filter(m => m.userData.cat && m.parent.visible && m.position.distanceTo(cam.position) < 200)) { const a = tmp.copy(m.position).project(cam); if (!G.catDone && a.z < 1 && Math.abs((e.clientX - r.left) / r.width * 2 - 1 - a.x) < .2 && Math.abs(1 - (e.clientY - r.top) / r.height * 2 - a.y) < .14) { G.catDone = true; wear = 'cat'; me.skin(G.p.leg + 1, false); fx.burst(me.g.position, 40, { power: 10, vz: -G.p.v, kind: -1 }); kick(.5, 2); egg('cat', '招财猫'); return; } } // 点亮路边的猫招牌
   down = [e.clientX, e.clientY];
 };
@@ -661,7 +716,7 @@ addEventListener('keydown', e => { if (e.repeat) return; if (mode === 'home' && 
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
-if (save.rule !== 2) { save.best = {}; save.rule = 2; } // 赛道改成连续的以后，旧成绩没法比，清一次
+if (save.rule !== 3) { save.best = {}; save.rule = 3; } // 玩法和赛道长度变了，旧成绩没法比，清一次
 for (const m of [save.wrong, save.seen, save.right]) for (const id in m) if (!BANK.some(q => q.id === id)) delete m[id]; // 换过题库，旧编号清掉
 refreshHome(); paintSky(skyOf(save.sub));
 await Promise.race([document.fonts.load('700 60px Race', '极速过账').catch(() => { }), new Promise(r => setTimeout(r, 3000))]);
@@ -669,4 +724,4 @@ makeNeon(); me = mkBall('#ff7fae'); me.skin(1, false); ghostBall = mkBall('#d9b8
 rivalBalls = RIVALS.map(r => mkBall(r.color)); rivalBalls.forEach((b, i) => b.skin('借贷函账'[i], false)); signs.forEach((s, i) => paintSign(s, ['借方', '贷方', '平衡'][i]));
 fit(); goHome(); { const off = []; scene.traverse(o => { if (!o.visible) { off.push(o); o.visible = true; } }); for (const s of signs) R.initTexture(s.t); render(); off.forEach(o => { o.visible = false; }); } // 先把所有着色器编译好，免得第一次出现时卡一下
  $('start').disabled = false; $('app').classList.add('ready'); requestAnimationFrame(t => { last = t; loop(t); });
-if (location.hash === '#test') window.game = { jobs, LEN, FIN, showQuestion, gate, chunks, me, get rivals() { return rivalBalls; }, get sideK() { return sideK; }, get tr() { return tr; }, get G() { return G; }, get mode() { return mode; }, fx, neon, kick, step, draw, choose, bet, jump, spend, tapTube, early, egg, shout, get heat() { return heat; }, move, whale, cam, save, R, pickQuestions };
+if (location.hash === '#test') window.game = { jobs, LEN, FIN, showQuestion, ask, nextUp, zoo, doors, pads, gate, chunks, me, get rivals() { return rivalBalls; }, get sideK() { return sideK; }, get tr() { return tr; }, get G() { return G; }, get mode() { return mode; }, fx, neon, kick, step, draw, choose, bet, jump, spend, tapTube, early, egg, shout, get heat() { return heat; }, get slowK() { return slowK; }, move, cam, save, R, pickQuestions };
