@@ -352,8 +352,8 @@ void main(){
   vec3 pink = vec3(1., .1, .32), gold = vec3(1., .48, .03), vio = vec3(.3, .12, .8);
   lay(o, vec3(1., .82, .9), band(d, J, W, a) * .5 * show); lay(o, vec3(1., .66, .2), band(d, J, P, a) * .6 * show); // 判定带：浅色算不错，金色算完美
   lay(o, vec3(1.), max(band(d, J + W, .035, a), band(d, J - W, .035, a)) * .9 * show);
-  for (int i = 1; i >= 0; i--) { float t = i == 0 ? near : next; if (t > ${LEAD} || t < -.25) continue; float c = J + t * V, k = smoothstep(${LEAD}, ${(LEAD - .45).toFixed(2)}, t) * (i == 0 ? 1. : .5) * smoothstep(-.25, -.12, t); bool hot = abs(t) < ${PERF};
-    lay(o, hot ? gold : pink, (1. - smoothstep(0., .75, d - c)) * step(c, d) * .22 * k); lay(o, vec3(1.), band(d, c, .17, a) * k); lay(o, hot ? gold : pink, band(d, c, .105, a) * k); }
+  for (int i = 1; i >= 0; i--) { float t = i == 0 ? near : next; if (t > ${LEAD} || t < -.25) continue; float c = J + t * V, g = clamp((${LEAD} - t) / ${(LEAD - GOOD).toFixed(2)}, 0., 1.), k = g * g * (1.6 - .6 * g) * smoothstep(-.25, -.12, t), w = mix(.03, .115, g); bool hot = abs(t) < ${PERF};
+    lay(o, hot ? gold : pink, (1. - smoothstep(0., .75, d - c)) * step(c, d) * .22 * k); lay(o, vec3(1.), band(d, c, w + .065 * g, a) * k); lay(o, hot ? gold : pink, band(d, c, w, a) * k); } // 从透明细线慢慢变成实体，进判定带时刚好全实
   if (flash < .5) { float f = flash / .5, e = 1. - (1. - f) * (1. - f); vec3 c = grade > 1.5 ? gold : grade > .5 ? pink : vio; lay(o, c, band(d, J + e * (grade > .5 ? 2.8 : .5), .26 * (1. - f) + .02, a) * (1. - f)); lay(o, grade > .5 ? vec3(1., .95, .8) : vio, (1. - smoothstep(J - .1, J + W, d)) * (1. - f) * (1. - f) * (grade > .5 ? .55 : .25)); }
   if (o.a < .004) discard; gl_FragColor = o;
   #include <colorspace_fragment>
