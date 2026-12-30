@@ -84,7 +84,7 @@ h1{position:absolute;top:calc(var(--st) + 9cqh);left:0;right:0;text-align:center
 #judge{--j:#f07b12;--g:255,166,40;position:absolute;inset:0;opacity:0;display:flex;flex-direction:column;align-items:center;padding-top:19cqh;text-align:center}
 #judge::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 14px rgba(var(--g),.6),inset 0 0 90px rgba(var(--g),.42)}
 #judge.no{--j:#6a3cc9;--g:122,79,216;padding-top:21cqh}
-#hud.last #cut{visibility:hidden}#hud.last #hint{top:22cqh}
+#hud.last #cut{visibility:hidden}
 #judge svg{width:min(31cqw,19cqh);height:auto;overflow:visible;stroke:#fff;stroke-width:13;filter:drop-shadow(0 6px 0 rgba(var(--g),.35))}#judge circle{fill:var(--j);stroke-width:7}
 #judge path{display:none;stroke-dasharray:1;stroke-dashoffset:0}#judge.yes .yes,#judge.no .nay{display:block}
 #judge b{font-size:clamp(54px,18cqw,84px);line-height:1.12;margin-top:4px;color:var(--j);text-shadow:4px 0 #fff,-4px 0 #fff,0 4px #fff,0 -4px #fff,3.7px 1.5px #fff,-3.7px 1.5px #fff,3.7px -1.5px #fff,-3.7px -1.5px #fff,2.8px 2.8px #fff,-2.8px 2.8px #fff,2.8px -2.8px #fff,-2.8px -2.8px #fff,0 9px 0 rgba(var(--g),.42)}
@@ -95,7 +95,7 @@ h1{position:absolute;top:calc(var(--st) + 9cqh);left:0;right:0;text-align:center
 #judge.no>*{animation:shake .46s ease-out}
 #hud:has(#judge.yes) #toast.good{top:52cqh}
 #beat{position:absolute;width:8em;margin:-128px 0 0 -4em;text-align:center;font-size:30px;line-height:1;opacity:0;pointer-events:none;color:#e8641c;text-shadow:var(--ol),0 3px 0 #e8641c30;will-change:transform,opacity}#beat.good{color:#d63a7b}#beat.miss{color:#7a52b8;font-size:24px}#beat.perf{font-size:38px}#beat:not([class=""]):not(:empty){animation:beatUp .55s ease-out both}@keyframes beatUp{0%{opacity:0;transform:translateY(20px) scale(.6)}22%{opacity:1;transform:scale(1.15)}40%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-14px)}}
-#hint{position:absolute;left:0;right:0;top:calc(var(--st) + 150px);text-align:center;font-size:21px;font-weight:600;opacity:0;text-shadow:var(--ol)}#hud:has(#judge.no) #hint{top:47cqh}#hint.on{opacity:1;animation:rise .5s var(--spring)}
+
 
 /* 三块踏板铺在路面上，跟着透视往远处收 */
 #answers{position:absolute;left:calc(var(--sl) + 4px);right:calc(var(--sr) + 4px);bottom:calc(var(--sb) + 14px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;transform:perspective(520px) rotateX(26deg);transform-origin:50% 100%;transition:opacity .25s}
@@ -111,9 +111,12 @@ h1{position:absolute;top:calc(var(--st) + 9cqh);left:0;right:0;text-align:center
 #answers:has(.sel) button:not(.sel){opacity:.72;transform:scale(.93)}
 #answers.away button,#answers.done button{pointer-events:none}#answers.away{opacity:0}
 #answers.done{animation:platesOut 1.5s ease-in both}@keyframes platesOut{0%,80%{opacity:1}100%{opacity:0}}#answers.done:has(.no){animation-duration:.7s}#answers.done button{animation:none;opacity:.35}
-/* 连环门：有字的是门，点它就撞；写着躲的点了就让开。球在哪条道，哪块就鼓起来 */
-#answers .door{--g:255,95,155;box-shadow:inset 0 0 0 3px #ff7fae,0 10px 26px -6px rgba(200,80,140,.5);animation:doorIn .3s ease-out both}@keyframes doorIn{from{transform:scale(.7);opacity:.3}}
-#answers .dodge{background:#ffffff90;box-shadow:inset 0 0 0 1.5px #b79af080;animation:none}#answers .dodge span{font-size:21px;color:#7a52b8;opacity:.85}
+/* 连环门：门的踏板是拱门形，写着门上的字；空道的踏板只有往外让的箭头。球在哪条道，哪块就鼓起来 */
+#answers .door{--g:255,95,155;box-shadow:inset 0 0 0 3px #ff7fae,0 10px 26px -6px rgba(200,80,140,.5);animation:doorIn .3s ease-out both}#answers .door{border-radius:50% 50% 22px 22px/62% 62% 22px 22px;padding-top:14px;background:radial-gradient(90% 80% at 50% 100%,#ff8fbf70,#ffd9e830 70%),#fffffff5}
+#answers .dodge::before,#answers .dodge span::before{content:"";display:block;position:absolute;inset:auto;left:50%;top:50%;width:20px;height:20px;margin:-10px;background:none;border:solid #9a74dc;border-width:4px 4px 0 0;border-radius:2px;opacity:.75;transform:translateX(calc(var(--to)*7px)) rotate(var(--turn));animation:sway .8s ease-in-out infinite alternate}#answers .dodge span{position:static}#answers .dodge span::before{opacity:.35;transform:translateX(calc(var(--to)*-7px)) rotate(var(--turn))}
+#answers .toL{--to:-1;--turn:-135deg}#answers .toR{--to:1;--turn:45deg}@keyframes sway{to{translate:calc(var(--to)*6px) 0}}#answers .dodge.here{background:#fff;box-shadow:inset 0 0 0 3px #b79af0,0 10px 26px -6px #8a63dc80}
+@keyframes doorIn{from{transform:scale(.7);opacity:.3}}
+#answers .dodge{background:#ffffff90;box-shadow:inset 0 0 0 1.5px #b79af080;animation:none}
 #answers .small{font-size:clamp(18px,5.5cqw,25px)}
 #answers .here{transform:translateY(-8px) scale(1.05);animation:none}#answers .here::after{content:"";position:absolute;left:50%;bottom:9px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff,#ff6fa5 60%);box-shadow:0 0 0 2px #fff}#answers.done .here::after{display:none}
 #answers.done .ok,#answers.done .no{opacity:1;color:#fff;transform:translateY(-12px) scale(1.08);text-shadow:0 1px 3px #0005}
@@ -148,7 +151,7 @@ h1{top:calc(var(--st) + 3cqh);font-size:min(11cqw,19cqh)}
 #pick{bottom:calc(var(--sb) + 10px);left:22%;right:22%}#subName{font-size:38px}
 #foot{bottom:calc(var(--sb) + 10px);grid-template-columns:64px 1fr 64px 64px}#foot #mute{grid-column:4}#foot #ball{grid-column:3}#lv{top:calc(var(--st) + 3cqh + min(11cqw,19cqh) + 8px)}#score{top:calc(var(--st) + 78px)}#feed{top:calc(var(--st) + 134px)}#combo{top:calc(var(--st) + 56px)}#known{display:none}#best{left:auto;right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 74px)}
 #top{right:calc(var(--sr) + 14px)}#dots{position:absolute;left:92px;width:150px;top:14px}#clock{grid-column:3}
-#toast{top:calc(var(--st) + 8px);left:22%;right:22%}#toast.bad{padding:26px 8% calc(var(--sb) + 14px);min-height:0}#qtext,#qtext.long{font-size:clamp(24px,min(3.6cqw,7.6cqh),38px);margin-top:1px}#toast b{font-size:34px}#toast p{font-size:18px;margin-top:2px}#toast .x{font-size:17px}#judge.yes{padding-top:7cqh}#judge.no{padding-top:10cqh}#judge svg{width:20cqh}#judge.no svg{width:15cqh}#judge b{font-size:17cqh}#judge.no b{font-size:14cqh}#toast.good,#toast.beat{top:24cqh}#hint{top:calc(var(--st) + 44px)}#hud:has(#judge.yes) #toast.good{top:60cqh}#hud:has(#judge.yes) #toast.good b{font-size:34px}
+#toast{top:calc(var(--st) + 8px);left:22%;right:22%}#toast.bad{padding:26px 8% calc(var(--sb) + 14px);min-height:0}#qtext,#qtext.long{font-size:clamp(24px,min(3.6cqw,7.6cqh),38px);margin-top:1px}#toast b{font-size:34px}#toast p{font-size:18px;margin-top:2px}#toast .x{font-size:17px}#judge.yes{padding-top:7cqh}#judge.no{padding-top:10cqh}#judge svg{width:20cqh}#judge.no svg{width:15cqh}#judge b{font-size:17cqh}#judge.no b{font-size:14cqh}#toast.good,#toast.beat{top:24cqh}#hud:has(#judge.yes) #toast.good{top:60cqh}#hud:has(#judge.yes) #toast.good b{font-size:34px}
 #pips{top:calc(var(--st) + 112px)}.orb{bottom:calc(var(--sb) + 14px);width:76px;height:76px}
 
 #answers{left:16%;right:16%;bottom:calc(var(--sb) + 8px);gap:14px}#answers button{border-radius:26px}#answers .small{font-size:clamp(18px,2.7cqw,27px)}#answers span{font-size:clamp(21px,3.2cqw,32px)}
