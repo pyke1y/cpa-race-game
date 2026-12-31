@@ -855,7 +855,6 @@ const draw = (dt, now) => {
     if (p.phase === 'run' && !p.free) $('hud').style.setProperty('--left', (G.kind === 'slow' ? clamp(1 - G.slowT / G.readT, 0, 1) : clamp((G.gateS - p.s) / (G.kind === 'air' ? G.gateS - G.leapS : (DOOR + .3) * (p.base + 4) * G.k), 0, 1)).toFixed(3)); $('hud').style.setProperty('--slowk', slowK.toFixed(2)); // 题目下面那条线：还剩多少时间
     text($('rank'), G.rank); text($('clock'), fmt(G.time));
     if (p.phase === 'run' && !p.free && p.sel !== null) $('answers').children[p.sel].style.setProperty('--b', G.soft ? 1 : clamp((p.v - V0) / (VMAX - V0) / .95, 0, 1).toFixed(2)); else if (aiming() && G.aimed && G.aimB) $('answers').children[p.lane].style.setProperty('--b', clamp((G.mt - G.aimM) / (G.aimB * G.bt - G.aimM), 0, 1).toFixed(2)); // 停住多久了，踏板就涨多满
-    { const t = p.phase === 'tube' && !p.done, i = t ? liveBeats(p)[0] : undefined, d = i === undefined ? 9 : ringIn(p, i); $('hud').classList.toggle('tap', i !== undefined); if (i !== undefined) { $('dash').style.setProperty('--r', clamp(d / LEAD, 0, 1.3).toFixed(3)); $('dash').classList.toggle('hot', Math.abs(d) <= GOOD); } }
     $('hud').style.setProperty('--slip', p.phase === 'run' ? p.slipT.toFixed(2) : 0); $('hud').classList.toggle('ready', p.phase === 'run' && p.slipT >= 1);
   }
   fx.u.boost.value = boost; fx.u.rain.value += ((G?.hue > 0 ? 1 : clamp((heat - .3) * 1.5, 0, 1)) - fx.u.rain.value) * (1 - Math.exp(-5 * dt)); fx.ribbon.visible = me.g.visible; me.trail.visible = false;
@@ -959,7 +958,7 @@ let press = null; // 踏板：点一下选定，再点一下是加注；按着�
   b.onpointerup = e => { if (bub.up(e)) return void (press = null); slide.up(e); press = null; }; b.onpointercancel = () => { slide.off(); bub.off(); press = null; };
   b.onclick = e => { if (e.detail === 0 && G && mode === 'race') G.p.sel === i ? bet() : choose(i); }; // 键盘和读屏
 });
-let tapped = false; $('dash').onpointerdown = e => { e.stopPropagation(); tapped = G?.p.phase === 'tube'; if (tapped && mode === 'race') { e.preventDefault(); tapTube(); } }; $('dash').onclick = e => { if (tapped && e.detail) return void (tapped = false); G?.p.phase === 'tube' ? tapTube() : spend('dash'); }; $('cut').onclick = () => spend('cut'); // 被裹住时，这个按钮就是踩拍
+$('dash').onclick = () => spend('dash'); $('cut').onclick = () => spend('cut');
 let knock = 0, knockAt = 0; $('title').onclick = e => { const t = e.timeStamp; knock = t - knockAt < 1200 ? knock + 1 : 1; knockAt = t; hop = .5; if (knock >= 5) { knock = 0; const all = ['', 'cat', ...(save.gold ? ['gold'] : [])]; save.skin = all[(all.indexOf(save.skin) + 1) % all.length]; if (save.skin === 'cat') save.cat = 1; persist(); sfx.egg(); fx.ring(me.g.position, 6, .6); fx.burst(me.g.position, 40, { power: 9, kind: -1 }); faceBall(); refreshHome(); hop = 1; } };
 let down = null; // 画面上点左中右，或左右滑，也能换道
 canvas.onpointerdown = e => {
