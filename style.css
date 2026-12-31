@@ -81,6 +81,9 @@ h1{position:absolute;top:calc(var(--st) + 9cqh);left:0;right:0;text-align:center
 /* 两个都在右边，右手拇指够得着 */
 #dash,#cut{right:calc(var(--sr) + 12px)}#cut{margin-bottom:84px;background:radial-gradient(circle at 34% 26%,#fff,#e3d5ff 40%,#b597f3);box-shadow:0 8px 22px -6px #8a63dca0,inset 0 0 0 2px #fff}
 #hud.full .orb{transform:none;opacity:1;pointer-events:auto}#hud.full .orb:active{transform:scale(.88)}#hud:has(#answers.done) .orb{opacity:0;pointer-events:none}#hud:has(#answers.chain) #cut{visibility:hidden}
+/* 被裹住时，冲刺按钮变大亮起来，外面的圈和球上的圈一起缩 */
+#hud.tap #dash{transform:scale(1.22);opacity:1!important;pointer-events:auto!important;touch-action:none;right:calc(var(--sr) + 20px);margin-bottom:-88px;transition:transform .12s}#hud.tap #dash.hot{background:radial-gradient(circle at 34% 26%,#fff,#ffd27a 34%,#ff8a2a);transform:scale(1.32)}#hud.tap #dash:active{transform:scale(1.08)}
+#dash::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:4px solid #ff9f2e;opacity:0;pointer-events:none}#hud.tap #dash::after{opacity:calc(1.15 - var(--r,1));transform:scale(calc(1 + var(--r,1)*.75))}
 /* 判定：对是金色的勾，错是紫色的叉，颜色、形状、文字、边光一起变 */
 #judge{--j:#f07b12;--g:255,166,40;position:absolute;inset:0;opacity:0;display:flex;flex-direction:column;align-items:center;padding-top:19cqh;text-align:center}
 #judge::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 14px rgba(var(--g),.6),inset 0 0 90px rgba(var(--g),.42)}
@@ -129,7 +132,7 @@ h1{position:absolute;top:calc(var(--st) + 9cqh);left:0;right:0;text-align:center
 /* 影子赛：和对方差几秒 */
 #pal{position:absolute;left:0;top:0;display:flex;align-items:center;gap:3px;padding:2px 7px 2px 4px;border-radius:99px;background:#ffffffa8;color:#6b3f5c;font-size:12px;line-height:1.3;white-space:nowrap;opacity:.82;pointer-events:none}#pal svg{width:11px;height:11px;fill:var(--c0);stroke:none}#pal b{font-weight:700}#pal.back::after{content:"";width:0;height:0;border:solid #0000;border-width:5px 3.5px 0;border-top-color:currentColor;margin-left:1px}#hud.last #pal{display:none}
 #dots .foe{z-index:1}#dots .foe::before{left:-6px;top:1px;width:14px;height:14px;box-shadow:0 0 0 2px #fff,0 0 8px var(--c0)}
-#answers .here{transform:translateY(-8px) scale(1.05);animation:none}#answers .here::after{content:"";position:absolute;left:50%;bottom:9px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff,#ff6fa5 60%);box-shadow:0 0 0 2px #fff}#answers.done .here::after{display:none}
+#answers .here{transform:translateY(-8px) scale(1.05);animation:none}#answers .here::after{content:"";position:absolute;left:50%;bottom:9px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff,#ff6fa5 60%);box-shadow:0 0 0 2px #fff}#answers.done .here::after{display:none}#answers:is(.slow,.air) .here::before{opacity:.75}
 #answers.done .ok,#answers.done .no{opacity:1;color:#fff;transform:translateY(-12px) scale(1.08);text-shadow:0 1px 3px #0005}
 #answers.done .ok{background:linear-gradient(#ffab3d,#e56a0d);box-shadow:inset 0 0 0 3px #fff,0 0 34px 4px #ffa62ab0}#answers.done .no{background:linear-gradient(#9a74ea,#6235bd);box-shadow:inset 0 0 0 3px #fff,0 10px 26px -6px #6235bd90}
 #answers.done .ok::before,#answers.done .no::before{content:"对";opacity:1;transform:none;background:none;inset:8px 0 auto;font-size:17px;line-height:1.2}#answers.done .no::before{content:"错"}#answers.done span{transform:translateY(8px)}
@@ -173,7 +176,7 @@ h1{top:calc(var(--st) + 3cqh);font-size:min(11cqw,19cqh)}
 #foot{bottom:calc(var(--sb) + 10px);grid-template-columns:64px 1fr 64px 64px}#foot #mute{grid-column:4}#foot #ball{grid-column:3}#lv{top:calc(var(--st) + 3cqh + min(11cqw,19cqh) + 8px)}#score{top:calc(var(--st) + 78px)}#feed{top:calc(var(--st) + 134px)}#combo{top:calc(var(--st) + 56px)}#known{display:none}#best{left:auto;right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 74px)}
 #top{right:calc(var(--sr) + 14px)}#dots{position:absolute;left:92px;width:150px;top:14px}#clock{grid-column:3}
 #toast{top:calc(var(--st) + 8px);left:22%;right:22%}#toast.bad{padding:26px 8% calc(var(--sb) + 14px);min-height:0}#qtext,#qtext.long{font-size:clamp(24px,min(3.6cqw,7.6cqh),38px);margin-top:1px}#toast b{font-size:34px}#toast p{font-size:18px;margin-top:2px}#toast .x{font-size:17px}#judge.yes{padding-top:7cqh}#judge.no{padding-top:10cqh}#judge svg{width:20cqh}#judge.no svg{width:15cqh}#judge b{font-size:17cqh}#judge.no b{font-size:14cqh}#toast.good,#toast.beat{top:24cqh}#hud:has(#judge.yes) #toast.good{top:60cqh}#hud:has(#judge.yes) #toast.good b{font-size:34px}
-#pips{top:calc(var(--st) + 112px)}.orb{bottom:calc(var(--sb) + 14px);width:72px;height:72px}
+#pips{top:calc(var(--st) + 112px)}.orb{bottom:calc(var(--sb) + 14px);width:72px;height:72px}#hud.tap #dash{margin-bottom:10px}
 
 #card.hole{bottom:auto;top:50%;right:calc(50% + 34cqh);left:calc(var(--sl) + 14px);transform:translateY(-50%);text-align:right}#card.sort #qtext{font-size:22px}#card.sort #run{margin-top:4px;gap:6px}#run i{width:13px;height:13px}.duel #vs{top:calc(var(--st) + 3cqh + min(11cqw,19cqh) + 6px)}#dareBox{flex-direction:row;gap:28px}#dareImg{max-height:100%;max-width:46%}#dareBox .duo{flex-direction:column}
 .dressing h1{display:none}#dress{gap:6px!important;bottom:calc(var(--sb) + 10px)!important}#dName{font-size:30px}#dress .go{min-height:46px;font-size:18px}#dLock{margin:-4px 0}
