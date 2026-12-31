@@ -6,6 +6,7 @@ import { makeZoo, ZOO } from './sky.js';
 import { rng, mix } from './rand.js';
 import { crisp } from './kit.js';
 import { makeMusic } from './music.js';
+import { setlist, tune, pitchAt } from './songs.js';
 import { LOOKS, TINTS, RB, lookAt, makeModel, makeHalo, roll } from './balls.js';
 import { makeSort, splitMat } from './sort.js';
 import { makeTable, HIGH } from './table.js';
@@ -18,7 +19,7 @@ const WARP = .17, READ0 = 5, READ1 = .08, ROOM = 130; // 慢镜头：时间放�
 const EASE = { air: .7, door1: .6, door: .74, sort: .82 }; // 空中、连环门第一道、后面几道：没点之前全场放慢到几成，点了就恢复全速
 const FLY = 4.7;                           // 空中：不选的话，飞几秒落地
 const DOOR1 = 3, DOOR = 2.3, REST = 110;   // 连环门：第一道、后面每道隔几秒；两次慢镜头之间至少冲多少米
-const BEAT = .5, CARDS = [6, 5, 4, 4, 3, 3], OOPS = 2; // 左右分拣：半秒一拍，每张字牌隔几拍落下，越往后越密；错几张就停
+const BEAT = 60 / 123, CARDS = [6, 5, 4, 4, 3, 3], OOPS = 2; // 左右分拣：一拍多少秒（每分钟 123 拍），每张字牌隔几拍落下，越往后越密；错几张就停
 const ON = .13, NEAR = .3, LATE = .3; // 离落点多近算踩准、算不错；过了落点多久算漏掉
 const SWIPE = 44;           // 划多远就甩出去，划得快一半就够
 const OPEN = 100, OPEN_AIR = .3; // 开局先冲多少米再出第一题；有几成的局不出连环门，一路冲到第一处断崖，在空中答
@@ -38,7 +39,6 @@ const PERF = .09, GOOD = .2, LEAD = 1.3; // 前后差几秒内算完美、算不
 const RINGS = { n: [3, 5, 7, 10], slow: [2, 4, 6, 7] }; // 被裹住：第几拍要点、第几拍放出来
 const RUN = 4, LOOK = 4.6; // 答完一题至少冲几拍；提前几拍把星星摆出来
 const STRETCH = [.85, 1.18]; // 为了让下一件事落在拍上，全场最多放慢、加快到几成
-const TUNES = [[0, .5, 1.5, 2, 3, 3.5], [0, 1, 1.5, 2.5, 3], [0, .5, 1, 2, 2.5, 3], [0, .5, 1.5, 2.5, 3], [0, 1, 2, 2.5, 3.5], [0, .5, 1.5, 2, 3]]; // 一小节里星星落在哪几拍。隔满一拍才换道，来得及
 const FLOW = .1; // 一路接得准，最多再快几成
 const GRADES = [[3, '神速', 2], [5.5, '漂亮', 1.5], [99, '', 1]]; // 几秒内选定、评语、分数倍数
 const GOLD_ODDS = .15, GOLD_WAIT = 7;    // 金题双倍分，随机出现，最多隔几题必来一道
@@ -83,17 +83,18 @@ const beep = (f0, f1, dur, type = 'square', vol = .06, wait = 0) => {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(out); o.start(t); o.stop(t + dur);
 };
+const TUNED = 2 ** (-4 / 12), hum = (f0, f1, ...a) => beep(f0 * TUNED, f1 * TUNED, ...a); // 有音高的音效移到降 A 大调，和配乐同一个调
 const sfx = {
   bump: f => { beep(210 + f * 160, 90, .1, 'triangle', .1 + f * .14); beep(900 + f * 500, 700, .04, 'square', .03); }, pick: () => beep(420, 720, .09), tick: () => beep(440, 440, .1), go: () => beep(880, 880, .28),
-  ok: n => { const P = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637]; [0, 2, 3, 5].forEach((d, i) => { const f = P[Math.min(n - 1, 7) + d]; beep(f, f, i === 3 ? .34 : .1, 'triangle', .16, i * .07); }); }, // 连对越多，音越高
-  gold: () => [1319, 1568, 2093].forEach((f, i) => beep(f, f, .16, 'triangle', .1, i * .06)), mile: n => [523, 659, 784, 1047, 1319, 1568].slice(0, n >= 8 ? 6 : 4).forEach((f, i) => { beep(f, f, .22, 'triangle', .13, i * .075); beep(f / 2, f / 2, .2, 'square', .03, i * .075); }), tock: k => beep(500 + k * 700, 500 + k * 700, .03, 'triangle', .06), pass: () => beep(700, 1400, .12, 'triangle', .1),
-  star: n => beep(700 + n * 90, 1000 + n * 90, .1, 'triangle', .1), full: () => { [660, 880, 1320].forEach((f, i) => beep(f, f, .12, 'triangle', .1, i * .07)); },
-  slow: () => { beep(900, 180, .5, 'triangle', .1); }, snap: () => { beep(160, 1300, .22, 'triangle', .13); beep(80, 50, .2, 'sine', .22); }, heart: () => { beep(95, 60, .1, 'sine', .22); beep(85, 50, .12, 'sine', .16, .16); }, door: (n, hit) => { const f = 523 * 2 ** ([0, 4, 7, 12, 16, 19][n] / 12); beep(f, f, .2, 'triangle', .16); hit ? beep(f * 2, f * 2, .12, 'triangle', .08, .05) : beep(700, 1300, .12, 'sine', .07); }, poke: () => [784, 988, 1175].forEach((f, i) => beep(f, f * 1.1, .12, 'triangle', .1, i * .06)),
+  ok: n => { const P = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637]; [0, 2, 3, 5].forEach((d, i) => { const f = P[Math.min(n - 1, 7) + d]; hum(f, f, i === 3 ? .34 : .1, 'triangle', .16, i * .07); }); }, // 连对越多，音越高
+  gold: () => [1319, 1568, 2093].forEach((f, i) => hum(f, f, .16, 'triangle', .1, i * .06)), mile: n => [523, 659, 784, 1047, 1319, 1568].slice(0, n >= 8 ? 6 : 4).forEach((f, i) => { hum(f, f, .22, 'triangle', .13, i * .075); hum(f / 2, f / 2, .2, 'square', .03, i * .075); }), tock: k => beep(500 + k * 700, 500 + k * 700, .03, 'triangle', .06), pass: () => beep(700, 1400, .12, 'triangle', .1),
+  star: n => hum(700 + n * 90, 1000 + n * 90, .1, 'triangle', .1), full: () => { [660, 880, 1320].forEach((f, i) => hum(f, f, .12, 'triangle', .1, i * .07)); },
+  slow: () => { beep(900, 180, .5, 'triangle', .1); }, snap: () => { beep(160, 1300, .22, 'triangle', .13); beep(80, 50, .2, 'sine', .22); }, heart: () => { beep(95, 60, .1, 'sine', .22); beep(85, 50, .12, 'sine', .16, .16); }, door: (n, hit) => { const f = 523 * 2 ** ([0, 4, 7, 12, 16, 19][n] / 12); hum(f, f, .2, 'triangle', .16); hit ? hum(f * 2, f * 2, .12, 'triangle', .08, .05) : hum(700, 1300, .12, 'sine', .07); }, poke: () => [784, 988, 1175].forEach((f, i) => hum(f, f * 1.1, .12, 'triangle', .1, i * .06)),
   jump: () => beep(300, 760, .2, 'triangle', .12), fall: () => beep(1300, 160, 1.1, 'triangle', .1), land: () => { beep(150, 45, .32, 'sine', .3); beep(420, 1200, .22, 'triangle', .08, .05); }, dash: () => beep(200, 1100, .35, 'triangle', .12), bet: () => { beep(520, 780, .1); beep(780, 1170, .16, 'square', .06, .1); },
-  hat: () => beep(2400, 1800, .03, 'square', .025), drum: () => { beep(150, 48, .16, 'sine', .3); }, beat: (i, g) => { const f = [659, 784, 1047][i]; beep(f, f, .24, 'triangle', .17); if (g > 1) beep(f * 2, f * 2, .16, 'triangle', .09, .04); }, off: () => beep(220, 170, .12, 'triangle', .09),
-  swish: n => { const f = 392 * 2 ** ([0, 2, 4, 7, 9, 12][Math.min(n, 5)] / 12); beep(f, f, .18, 'triangle', .15); beep(f * 2, f * 2.02, .1, 'sine', .06, .03); beep(1800, 500, .09, 'sine', .04); }, snare: () => { beep(2600, 900, .07, 'square', .035); beep(330, 160, .09, 'triangle', .12); }, thud: () => { beep(200, 90, .16, 'triangle', .14); beep(150, 120, .2, 'square', .04, .04); },
-  pull: k => beep(240 + k * 520, 250 + k * 540, .035, 'triangle', .06), fling: k => { beep(200 + k * 160, 800 + k * 700, .2, 'triangle', .14); beep(100, 46, .16, 'sine', .22); }, clack: v => { music.chime(v | 0, Math.min(.09, v * .005)); beep(700 + v * 14, 380, .05, 'triangle', Math.min(.2, .04 + v * .005)); beep(180, 90, .07, 'sine', Math.min(.2, v * .007)); }, post: () => { music.chime(2, .07); beep(880, 1320, .1, 'triangle', .12); beep(1760, 1760, .08, 'sine', .05, .04); }, sink: () => [1047, 880, 698, 523, 349].forEach((f, i) => beep(f, f * .9, .1, 'triangle', .12, i * .07)),
-  egg: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => beep(f, f, .2, 'triangle', .11, i * .09)); },
+  hat: () => beep(2400, 1800, .03, 'square', .025), drum: () => { beep(150, 48, .16, 'sine', .3); }, beat: (i, g) => { const f = [659, 784, 1047][i]; hum(f, f, .24, 'triangle', .17); if (g > 1) hum(f * 2, f * 2, .16, 'triangle', .09, .04); }, off: () => beep(220, 170, .12, 'triangle', .09),
+  swish: n => { const f = 392 * 2 ** ([0, 2, 4, 7, 9, 12][Math.min(n, 5)] / 12); hum(f, f, .18, 'triangle', .15); hum(f * 2, f * 2.02, .1, 'sine', .06, .03); hum(1800, 500, .09, 'sine', .04); }, snare: () => { beep(2600, 900, .07, 'square', .035); beep(330, 160, .09, 'triangle', .12); }, thud: () => { beep(200, 90, .16, 'triangle', .14); beep(150, 120, .2, 'square', .04, .04); },
+  pull: k => beep(240 + k * 520, 250 + k * 540, .035, 'triangle', .06), fling: k => { beep(200 + k * 160, 800 + k * 700, .2, 'triangle', .14); beep(100, 46, .16, 'sine', .22); }, clack: v => { music.chime(v | 0, Math.min(.09, v * .005)); beep(700 + v * 14, 380, .05, 'triangle', Math.min(.2, .04 + v * .005)); beep(180, 90, .07, 'sine', Math.min(.2, v * .007)); }, post: () => { music.chime(2, .07); hum(880, 1320, .1, 'triangle', .12); hum(1760, 1760, .08, 'sine', .05, .04); }, sink: () => [1047, 880, 698, 523, 349].forEach((f, i) => hum(f, f * .9, .1, 'triangle', .12, i * .07)),
+  egg: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => hum(f, f, .2, 'triangle', .11, i * .09)); },
   no: () => { beep(330, 311, .16, 'square', .06); beep(233, 208, .4, 'square', .06, .17); beep(160, 60, .5, 'triangle', .16, .17); },
 };
 const wakeAudio = () => { try { if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); out = music.wire(ac); } ac.resume(); } catch { /* 没有声音也能玩 */ } };
@@ -408,14 +409,14 @@ const progress = r => r.done ? 1e6 - r.done : r.s;
 const night = () => { const h = new Date().getHours(); return h >= 23 || h < 5; }, NIGHT = { sky: ['#a99be6', '#d3c0f4', '#ffe3f0'], fog: '#e3d3f6', density: .0044 }; // 深夜打开，天色会变
 const COUNT = slow => slow ? BEAT / .7 : BEAT * 2; // 倒数一下隔多久
 const startRace = () => {
-  wakeAudio(); const D = rival, seed = D ? D.seed : Math.random() * 2 ** 32 >>> 0, slow = D ? D.slow : save.slow;
+  wakeAudio(); const D = rival; let seed = D ? D.seed : 0; if (!D) for (let i = 0; i < 99; i++) { seed = Math.random() * 2 ** 32 >>> 0; if (!setlist(seed).some(n => save.songs?.includes(n))) break; } save.songs = setlist(seed); persist(); /* 和上一局不放同样的曲子 */ const slow = D ? D.slow : save.slow;
   save.games++; let stock = {}, had = [], best = save.best[bestKey()]; if (D) { stock = sameStock(D); had = Object.values(stock).flat(); } else for (const [k, n] of [['hole', 1], ['slow', 6], ['chain', 3], ['sort', 3], ['air', 4]]) had.push(...stock[k] = pickQuestions(k, n, had));
-  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, barAt: -1, barN: 0, flow: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
+  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, songs: setlist(seed), flow: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
   G.ai.forEach((r, i) => { plan(r); r.lane = i % 3; r.x = LANE[r.lane]; r.s = 4 + i * 3.2; });
   ['home', 'over', 'pause'].forEach(i => $(i).hidden = true); $('hud').hidden = false; $('hud').classList.remove('last'); $('score').textContent = '0'; $('feed').className = ''; dressGhost(D); dressRivals(D); $('dots').innerHTML = rivalBalls.map(b => `<i style="--c0:${b.color}"></i>`).join('') + (D ? `<i class="foe" style="--c0:${ghostBall.color}"></i>` : '') + `<i class="me" style="--c0:${TINTS[tintFor(save.skin)][1]}"></i>`; $('pal').hidden = true; $('pal').style.setProperty('--c0', ghostBall.color);
   Object.assign(G, { score: 0, shownScore: 0, think: 0, askAt: 0, gold: false, goldWait: 0, over: [0, 0, 0, 0], maxCombo: 0, energy: 0, catDone: false, foul: false, shot: 0, combo: 0, stars: [], tap: '', early: false, perfect: false, betWins: 0, zoo: shuffle(ZOO.map(z => z[0])), zooS: 330 + Math.random() * 120, gateS: 1e9, up: false, hue: 0, arch: 0 }); zoo.hide(); wear = null; boost = punch = heat = 0;
   layTrack(makeTrack(makePlan(calm, seed), calm, seed)); gateHit = null; G.spots = findSpots(); sorter.clear(); tableK = tableCam = 0; table.at = undefined; table.setup(seed % 3, ['', '', ''], 0); finishG.visible = true; at(0, FIN, 0, finishG.position); tr.quat(FIN, finishG.quaternion); paintSky(skyOf(G.sub)); me.hist.length = 0; dressMe(false); rivalBalls.forEach(b => { b.hist.length = 0; });
-  music.reset(-G.count, G.bt); mode = 'race'; $('answers').className = 'away'; $('card').className = 'away'; $('toast').className = $('judge').className = '';
+  music.reset(-G.count, G.bt, G.songs); mode = 'race'; $('answers').className = 'away'; $('card').className = 'away'; $('toast').className = $('judge').className = '';
 };
 
 /* 一题了结之后去哪：前面够长就上连环门或左右分拣，快到圆台就跳上去，快到长断崖就冲过去在空中答，其余进慢镜头。慢镜头不连着来 */
@@ -446,7 +447,7 @@ const dressRivals = D => { // 四个对手各有各的样子；和玩家、朋�
 const showQuestion = () => { // 球一直在跑，上一题刚了结，下一题马上来，或者先痛快冲一小段
   const p = G.p, [kind, s] = nextUp(); p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; G.doors = null; $('toast').className = $('judge').className = '';
   if (kind && s <= p.s) return ask(kind);
-  if (G.nextB < G.mt / G.bt) G.nextB = Math.round(G.mt / G.bt) + 1; G.next = kind; G.askS = s; p.free = true; p.base = top(p); $('card').className = $('answers').className = 'away'; if (!kind) { $('hud').classList.add('last'); shout('最后冲刺'); }
+  if (G.nextB < G.mt / G.bt) G.nextB = Math.round(G.mt / G.bt) + 1; G.stars = G.stars.filter(t => t.got || t.miss || t.b < G.nextB); G.next = kind; G.askS = s; p.free = true; p.base = top(p); $('card').className = $('answers').className = 'away'; if (!kind) { $('hud').classList.add('last'); shout('最后冲刺'); }
 };
 const ask = kind => {
   bub.off(); down = null; const p = G.p, bs = $('answers').children, q = G.q = dress(nextQ(kind)); G.kind = kind; p.free = false; G.leapS = p.s; p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; p.base = V0 + Math.min(p.combo, HOT) * GAIN_BASE; G.askAt = G.real; G.slowT = 0; G.sure = false; G.readT = !q.opts ? 0 : (READ0 + READ1 * (q.q.length + q.opts.reduce((n, o) => n + o.t.length, 0))) / G.k;
@@ -506,7 +507,7 @@ const onSort = (pos, side, how) => { if (how === 'no') return fx.burst(pos, 12, 
 let tableK = 0, tableCam = 0; const rollQ = new T.Quaternion(), pull0 = V(), holeAt = V(), roadAt = V();
 const toBeat = min => Math.ceil((G.mt + min) / G.bt) * G.bt - G.mt; // 至少过 min 秒，再等到下一拍
 const hopOn = q => {
-  const p = G.p; G.holed = true; if (table.at === undefined) seatTable(p.s + HOP); table.setup(G.seed % 3, q.opts.map(o => o.t), rng(G.seed, 'orbit')()); G.tb = { phase: 'hop', t: 0, dur: toBeat(.8), shots: 0, touched: false, from: me.g.position.clone(), drag: null, tick: 0 }; tableK = Math.max(tableK, .6);
+  const p = G.p; G.holed = true; G.stars = []; if (table.at === undefined) seatTable(p.s + HOP); table.setup(G.seed % 3, q.opts.map(o => o.t), rng(G.seed, 'orbit')()); G.tb = { phase: 'hop', t: 0, dur: toBeat(.8), shots: 0, touched: false, from: me.g.position.clone(), drag: null, tick: 0 }; tableK = Math.max(tableK, .6);
   p.sel = null; fx.coins(0); sfx.slow(); sfx.jump(); kick(.5, 2); buzz(20); shout('弹珠进洞'); $('answers').className = 'away hole'; $('card').classList.add('wait'); // 镜头到位了题目再出来
 };
 const seatTable = s => { table.at = s; at(0, s, 0, table.g.position).y += HIGH; table.g.rotation.set(0, tr.flat(s), 0); table.g.updateMatrixWorld(true); };
@@ -552,9 +553,9 @@ const bet = () => { // 加注：答对立刻起飞，答错被裹得更久
 /* ---------- 冲刺踩着拍子接星星 ---------- */
 const sprinting = () => mode === 'race' && G && G.count <= 0 && !G.tb && !G.p.done && (G.p.phase === 'ok' || G.p.phase === 'run' && G.p.free); // 没有题的时候
 const gliding = () => sprinting() || mode === 'race' && G?.p.phase === 'tube' && !G.p.done; // 球能跟着手指左右走的时候
-const compose = (b0, beats, p = G.p) => { // 从第 b0 拍起写一小节。每颗最多隔一条道，半拍的留在原道；有的末尾一颗要跳起来接
-  G.tune++; if (G.barAt !== G.log.length) { G.barAt = G.log.length; G.barN = 0; } const r = rng(G.seed, 'tune', G.barAt, G.barN++), high = beats === undefined && r() < .22; beats ||= TUNES[r() * TUNES.length | 0]; const last = G.stars.at(-1); const near = last && last.b > b0 - 3; let lane = near ? last.lane : p.lane, prev = near ? last.b : b0 - 1;
-  beats.forEach((d, i) => { const b = b0 + d; if (b - prev >= 1 && (i || near) && r() < .85) lane = lane === 1 ? r() < .5 ? 0 : 2 : 1; prev = b; G.stars.push({ lane, b, s: null, high: high && i === beats.length - 1 && !(d % 1), half: b % 1 > 0, bar: G.tune, k: 0, off: false, got: false, miss: false }); });
+const compose = (from, beats) => { // 从第 from 拍起，把曲子这一小节剩下的旋律摆成星星，返回写到第几拍。音往上走就往右排，往下走往左排；半拍的留在原道，来得及换。beats：被裹住时只摆这几拍
+  G.tune++; const end = (Math.floor(from / 4) + 1) * 4, notes = beats ? beats.map(d => ({ b: from + d, n: pitchAt(G.songs, from + d) })) : tune(G.songs, from, end); let last = G.stars.at(-1); if (!last || last.b < from - 3) last = null; let lane = last ? last.lane : G.p.lane;
+  for (const { b, n, high } of notes) { if (last && b - last.b >= 1) lane = clamp(lane + Math.sign(n - last.n), 0, 2); G.stars.push(last = { lane, b, n, s: null, high: !!high, half: b % 1 > 0, bar: G.tune, k: 0, off: false, got: false, miss: false }); } return end;
 };
 const ahead = (reach, far) => { // 照眼下的势头往前推：每 .05 秒在哪。到了 far 就停，返回还要几秒
   const p = G.p, P = G.path, h = .05; let { s, v, burst, bk, skip } = p, w = 0; P.length = 0; P.push(s);
@@ -568,7 +569,7 @@ const lock = want => { // 让下一件要紧的事正好落在拍上：全场跟
 };
 const stepStars = dt => {
   const p = G.p, now = G.mt / G.bt, run = sprinting(), tube = p.phase === 'tube', end = tube ? p.outB : !run ? now : p.phase === 'ok' ? G.runB : G.lockB ?? 1e9;
-  if (run) while (G.nextB < now + LOOK && G.nextB < end) { compose(G.nextB); G.nextB += 4; }
+  if (run) while (G.nextB < now + LOOK && G.nextB < end) G.nextB = compose(G.nextB);
   for (const t of G.stars) {
     const d = (t.b - now) * G.bt; t.off = !t.got && !t.miss && (!run && !tube || t.b > end - .25); t.k += ((t.off || t.got ? 0 : 1) - t.k) * (1 - Math.exp(-(t.off ? 14 : 7) * dt)); if (t.got || t.miss) continue;
     if (d > 0 || t.s === null) { const to = along(Math.max(0, d) * G.warp * G.rate); t.s = t.s === null ? to : to + (t.s - to) * Math.exp(-(9 + .6 / Math.max(d, .01)) * dt); } // 球忽快忽慢，星星跟着挪，到那一拍正好在球面前
@@ -577,7 +578,7 @@ const stepStars = dt => {
   G.stars = G.stars.filter(t => t.s === null || t.s > p.s - 16);
 };
 const catchStar = (t, good) => { // 接到一颗：旋律里的这个音就响了
-  const p = G.p, mates = G.stars.filter(o => o.bar === t.bar && !o.off); t.got = true; music.star(t.b * G.bt, G.bt, t.lane, t.high, good); buzz(good ? 12 : 7); G.flow = Math.min(1, G.flow + (good ? .12 : .05)); score((good ? 30 : 20) * (t.high ? 2 : 1)); gain(t.high ? 1 : .4, true); if (p.phase === 'tube') p.skip = Math.max(p.skip, .3);
+  const p = G.p, mates = G.stars.filter(o => o.bar === t.bar && !o.off); t.got = true; music.star(t.b * G.bt, t.n, good); buzz(good ? 12 : 7); G.flow = Math.min(1, G.flow + (good ? .12 : .05)); score((good ? 30 : 20) * (t.high ? 2 : 1)); gain(t.high ? 1 : .4, true); if (p.phase === 'tube') p.skip = Math.max(p.skip, .3);
   at(LANE[t.lane], p.s + 1.5, t.high ? 4.2 : 1.4, tmp); fx.burst(tmp, good ? 18 : 9, { power: good ? 9 : 6, vz: -p.v * .7, gold: !t.half, kind: 1, size: .75 }); if (good) fx.ring(tmp, 2.6 + G.flow * 1.6, .3); punch = Math.max(punch, good ? .1 : .04);
   if (mates.length > 2 && mates.every(o => o.got)) { music.full(t.b * G.bt, G.bt); if (p.phase !== 'tube') p.burst = Math.max(p.burst, .55); kick(.6, 2); fx.ring(me.g.position, 7, .5); fx.burst(me.g.position, 34, { power: 13, vz: -24, kind: 1, gold: true, size: 1 }); score(100); buzz([10, 25, 14]); } // 一小节全接到，窜一下
 };
