@@ -2,7 +2,7 @@
 // 里面只有：种子、科目、快慢档、球的样子和颜色、名次、用时、分数、每道题的对错、每秒跑到哪。没有名字，也没有任何个人信息。
 import { hash } from './rand.js';
 
-const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-', B = 63, VER = 4, STEP = 2.5; // 只用字母、数字和短横线，放进网址不会被改写。STEP：路程记到几米
+const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-', B = 63, VER = 5, STEP = 2.5; // 只用字母、数字和短横线，放进网址不会被改写。STEP：路程记到几米
 const put = (n, w) => { let s = ''; for (n = Math.max(0, Math.min(B ** w - 1, Math.round(n))); w--; n = Math.floor(n / B)) s = ABC[n % B] + s; return s; };
 export const codeOf = id => hash('q1' + id) % 125000; // 题目的短编号。换过编号规则，旧战书就认不出题了
 const sum = s => put(hash(s) % (B * B), 2);

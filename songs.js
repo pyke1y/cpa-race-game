@@ -1,4 +1,4 @@
-// 曲谱：十一首原创小曲，每首八小节，都是降 A 大调（1 = 降 A），互相接得上。每局三首接着放，先静后闹，中间那首一定是 funk，每首放两遍。
+// 曲谱：十一首原创小曲，每首八小节，都是降 A 大调（1 = 降 A），互相接得上。每局四首接着放，先静后闹，第二首一定是 funk，每首放两遍。
 // 旋律用简谱写，一小节八格，一格半拍（funk 写十六格，一格四分之一拍）：1' 高八度，1, 低八度，- 延长，. 休止，前面加 ^ 是要跳起来接的高星星。
 // 和弦写在旋律前面，一小节一个或两个。bass、cut、kick、snare 都是一小节十六格：r 根音，8 高八度，5 五音，7 小七度，x 敲一下；funk 里 g 是轻轻带过的鼓，o 是张开的镲，X 是短促的和弦，bass 的 x 是闷音。
 import { rng, mix } from './rand.js';
@@ -50,7 +50,7 @@ const BOOK = SONGS.map(s => ({ ...s, bars: s.bars.map(([c, m]) => { const h = c.
 const TWICE = 16; // 每首放几小节再换下一首
 
 const CALM = [7, 4, 3, 1, 0, 2, 5, 6], FUNK = [8, 9, 10]; // 从安静到热闹
-export const setlist = seed => { const r = rng(seed, 'songs'), [a, b] = mix(CALM, r).slice(0, 2).sort((a, b) => CALM.indexOf(a) - CALM.indexOf(b)); return [a, mix(FUNK, r)[0], b]; }; // 这一局放哪三首：先收着，越往后越放得开
+export const setlist = seed => { const r = rng(seed, 'songs'), [a, ...rest] = mix(CALM, r).slice(0, 3).sort((a, b) => CALM.indexOf(a) - CALM.indexOf(b)); return [a, mix(FUNK, r)[0], ...rest]; }; // 这一局放哪四首：先收着，越往后越放得开
 export const place = (list, beat) => { const b = Math.max(0, Math.floor(beat / 4 + 1e-6)), song = BOOK[list[Math.floor(b / TWICE) % list.length]], bar = song.bars[b % 8], at = Math.max(0, beat) - b * 4; return { song, bar, chord: bar.chords[at >= 2 - 1e-6 ? 1 : 0], last: b % TWICE === TWICE - 1 }; };
 export const tune = (list, from, to) => { const out = []; for (let b = Math.floor(from / 4); b * 4 < to; b++) for (const n of place(list, b * 4).bar.notes) { const t = b * 4 + n.d; if (t >= from && t < to) out.push({ b: t, n: n.n, high: n.high }); } return out; }; // 这几拍里的旋律
 export const pitchAt = (list, beat) => { const c = place(list, beat).chord.high, near = tune(list, Math.max(0, beat - 2), beat + .1).at(-1)?.n ?? 72; return c.map(n => [n, n + 12]).flat().reduce((a, n) => Math.abs(n - near) < Math.abs(a - near) ? n : a); }; // 离旋律最近的和弦音
