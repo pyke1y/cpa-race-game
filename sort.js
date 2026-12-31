@@ -1,10 +1,10 @@
-// 左右分拣的画面：光环、字牌、光环排成一行，都在屏幕正中，眼睛不用挪。分类名写在光环里，字牌按拍子落进判定框，跟着手指左右滑。
+// 左右分拣的画面：光环、字牌、光环排成一行，都在屏幕正中，眼睛不用挪。分类名写在光环里，字牌按拍子落进判定框，跟着手指左右滑。字牌的底色就是它该去的那一边：粉的往左，紫的往右。
 // 都摆在镜头正前方，路怎么翻滚都不晃。
 // 对错和节奏由 game.js 决定。
 import * as T from './vendor/three.module.min.js';
 import { candy, crisp, swirl } from './kit.js';
 
-const SIDE = [['#ff5f9a', '#ffd0e2'], ['#7c56ea', '#d5c6ff']], W = 6, H = 2;
+const SIDE = [['#ff5f9a', '#ffd0e2'], ['#7c56ea', '#d5c6ff']], TILE = [['#ffb3d0', '#f0357f'], ['#c3aeff', '#6236dc']].map(a => a.map(c => new T.Color(c))), W = 6, H = 2;
 const smooth = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
 /* 铺在路面上的两种颜色，从球脚下往前漫开 */
@@ -41,7 +41,7 @@ export const makeSort = (scene, FS) => {
   const v = new T.Vector3(), b = new T.Vector3(), q = new T.Quaternion(), e = new T.Euler(), put = (o, tx, ty, z, cam) => o.position.set(tx * z, ty * z, -z).applyMatrix4(cam.matrixWorld), Z = 20, GZ = 9; let show = 0, live = false, y0 = .1, glow = 0, lean = 0;
   return {
     gates, tiles, low: 0, base: 0, // 光环下沿、判定框下沿在屏幕上的高度，-1 到 1
-    start(texts, sides) { live = true; glow = lean = 0; sides.forEach((t, i) => { if (names[i].text !== t) name(names[i], t); }); tiles.forEach((o, i) => { o.state = i < texts.length ? 'wait' : 'off'; o.s = o.al = o.a = o.x = 0; o.d = 9; if (texts[i]) write(o, texts[i]); }); },
+    start(texts, sides, to) { live = true; glow = lean = 0; sides.forEach((t, i) => { if (names[i].text !== t) name(names[i], t); }); tiles.forEach((o, i) => { o.state = i < texts.length ? 'wait' : 'off'; o.s = o.al = o.a = o.x = 0; o.d = 9; if (texts[i]) { write(o, texts[i]); const [a, b] = TILE[to[i]]; o.m.uniforms.a.value.copy(a); o.m.uniforms.b.value.copy(b); } }); },
     stop() { live = false; tiles.forEach(o => { if (o.state === 'wait') o.state = 'fade'; }); },
     clear() { live = false; show = 0; frame.visible = false; gates.forEach((g, i) => { g.g.visible = names[i].m.visible = false; }); tiles.forEach(o => { o.state = 'off'; o.g.visible = false; }); },
     send(i, side, ok, hot) { const o = tiles[i]; Object.assign(o, { state: 'fly', a: 0, side, ok, back: false, x0: o.x, y0: o.y, s0: o.s }); glow = hot; },

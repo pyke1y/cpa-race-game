@@ -412,7 +412,7 @@ const COUNT = slow => slow ? BEAT / .7 : BEAT * 2; // 倒数一下隔多久
 const startRace = () => {
   wakeAudio(); const D = rival; let seed = D ? D.seed : 0; if (!D) for (let i = 0; i < 99; i++) { seed = Math.random() * 2 ** 32 >>> 0; if (!setlist(seed).some(n => save.songs?.includes(n))) break; } save.songs = setlist(seed); persist(); /* 和上一局不放同样的曲子 */ const slow = D ? D.slow : save.slow;
   save.games++; let stock = {}, had = [], best = save.best[bestKey()]; if (D) { stock = sameStock(D); had = Object.values(stock).flat(); } else for (const [k, n] of [['hole', 1], ['slow', 6], ['chain', 3], ['sort', 3], ['air', 4]]) had.push(...stock[k] = pickQuestions(k, n, had));
-  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, songs: setlist(seed), flow: 0, glow: 0, aimed: false, aimB: 0, soft: false, lat: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
+  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, toastB: 0, songs: setlist(seed), flow: 0, glow: 0, aimed: false, aimB: 0, soft: false, lat: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
   G.ai.forEach((r, i) => { plan(r); r.lane = i % 3; r.x = LANE[r.lane]; r.s = 4 + i * 3.2; });
   ['home', 'over', 'pause'].forEach(i => $(i).hidden = true); $('hud').hidden = false; $('hud').classList.remove('last'); $('score').textContent = '0'; $('feed').className = ''; dressGhost(D); dressRivals(D); $('dots').innerHTML = rivalBalls.map(b => `<i style="--c0:${b.color}"></i>`).join('') + (D ? `<i class="foe" style="--c0:${ghostBall.color}"></i>` : '') + `<i class="me" style="--c0:${TINTS[tintFor(save.skin)][1]}"></i>`; $('pal').hidden = true; $('pal').style.setProperty('--c0', ghostBall.color);
   Object.assign(G, { score: 0, shownScore: 0, think: 0, askAt: 0, gold: false, goldWait: 0, over: [0, 0, 0, 0], maxCombo: 0, energy: 0, catDone: false, foul: false, shot: 0, combo: 0, stars: [], tap: '', early: false, perfect: false, betWins: 0, zoo: shuffle(ZOO.map(z => z[0])), zooS: 330 + Math.random() * 120, gateS: 1e9, up: false, hue: 0, arch: 0 }); zoo.hide(); wear = null; boost = punch = heat = 0;
@@ -423,11 +423,11 @@ const startRace = () => {
 /* 一题了结之后去哪：前面够长就上连环门或左右分拣，快到圆台就跳上去，快到长断崖就冲过去在空中答，其余进慢镜头。慢镜头不连着来 */
 const doorSpots = (s, n, v) => Array.from({ length: n }, (_, i) => s = clearSpot(s + (i ? DOOR : DOOR1) * v, ['gap', 'loop', 'leap'])); // 几道门各立在哪
 const nextUp = () => {
-  const p = G.p, leap = tr.leaps.find(g => p.s < g[0] + 40), spot = G.holed ? undefined : G.spots.find(k => p.s < k - HOP + 3), hole = spot !== undefined && (!leap || spot < leap[0]), to = hole ? spot - HOP : leap ? leap[0] : FIN, v = (p.base + 4) * G.k, room = to - 30 - p.s, go = p.s + (G.kind === 'slow' ? REST : (RUN - 2) * G.bt * top(p) * G.k * .95); // go：最早从哪里开始出下一题，前面留给冲刺
+  const p = G.p, leap = tr.leaps.find(g => p.s < g[0] + 40), spot = G.holed ? undefined : G.spots.find(k => p.s < k - HOP + 3), hole = spot !== undefined && (!leap || spot < leap[0]), to = hole ? spot - HOP : leap ? leap[0] : FIN, v = (p.base + 4) * G.k, room = to - 30 - p.s, go = p.s + (G.kind === 'slow' ? REST : (RUN - 2 + (G.toastB ? 3 : 0)) * G.bt * top(p) * G.k * .95); // go：最早从哪里开始出下一题，前面留给冲刺
   if (!G.kind) { // 第一题不进慢镜头：先冲一段，接三道门，摆不下就两道；有时一路冲进第一处断崖
     const from = p.s + OPEN, n = [3, 2].find(n => doorSpots(from, n, v).at(-1) < to - 12); if (!leap || n && (G.k < 1 || rng(G.seed, 'open')() >= OPEN_AIR)) { G.longs = 1; G.first = n || 3; return ['chain', from]; } return ['air', leap[0] + 3];
   }
-  if (G.kind !== 'chain' && G.kind !== 'sort') { const need = { chain: (DOOR1 + 3 * DOOR) * v * 1.15, sort: CARDS.reduce((a, b) => a + b) * BEAT * EASE.sort * v * .95 }, two = G.longs % 2 ? ['chain', 'sort'] : ['sort', 'chain'], flip = tr.feats.find(f => ['loop', 'cork'].includes(f.k) && f.a < p.s + 110 && f.b > p.s - 4), from = { chain: go, sort: Math.max(go, flip ? flip.b + 5 : 0) }, k = two.find(k => from[k] - p.s + need[k] < room); if (k) return [k, from[k]]; } // 分拣等翻完圈再开始
+  if (G.kind !== 'chain' && G.kind !== 'sort') { const need = { chain: (DOOR1 + 3 * DOOR) * v * 1.15, sort: CARDS.reduce((a, b) => a + b) * BEAT * EASE.sort * v * 1.25 }, two = G.longs % 2 ? ['chain', 'sort'] : ['sort', 'chain'], flip = tr.feats.find(f => ['loop', 'cork'].includes(f.k) && f.a < p.s + 110 && f.b > p.s - 4), from = { chain: go, sort: Math.max(go, flip ? flip.b + 5 : 0) }, k = two.find(k => from[k] - p.s + need[k] < room); if (k) return [k, from[k]]; } // 分拣等翻完圈再开始
   let s = go; for (let f; (f = tr.feats.find(f => ['gap', 'loop', 'cork', 'leap'].includes(f.k) && f.a - 4 < s + ROOM + 16 && f.b > s));) s = f.b + 1;
   return s + ROOM + 40 < to ? ['slow', s] : hole ? ['hole', to] : leap ? ['air', leap[0] + 3] : [null, 1e9];
 };
@@ -446,12 +446,13 @@ const dressRivals = D => { // 四个对手各有各的样子；和玩家、朋�
   const keep = RIVALS.map(r => [L.has(r.look), C.has(r.tint)]); RIVALS.forEach((r, i) => { if (!keep[i][0]) L.add(r.look); if (!keep[i][1]) C.add(r.tint); }); RIVALS.forEach((r, i) => rivalBalls[i].wear(keep[i][0] ? pick(r.look, ['candy', '', 'mint', 'night', 'onyx'], L) : r.look, keep[i][1] ? pick(r.tint, [1, 0, 7, 6], C) : r.tint));
 };
 const showQuestion = () => { // 球一直在跑，上一题刚了结，下一题马上来，或者先痛快冲一小段
-  const p = G.p, [kind, s] = nextUp(); p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; G.doors = null; $('toast').className = $('judge').className = '';
+  const p = G.p, [kind, s] = nextUp(); p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; G.doors = null; $('judge').className = ''; if (!G.toastB) $('toast').className = '';
   if (kind && s <= p.s) return ask(kind);
   if (G.nextB < G.mt / G.bt) G.nextB = Math.round(G.mt / G.bt) + 1; G.stars = G.stars.filter(t => t.got || t.miss || t.b < G.nextB); G.next = kind; G.askS = s; p.free = true; p.base = top(p); $('card').className = $('answers').className = 'away'; if (!kind) { $('hud').classList.add('last'); shout('最后冲刺'); }
 };
+const hideToast = () => { if (G.toastB) { G.toastB = 0; $('toast').className = ''; } }; // 分拣答错，边跑边看正确答案
 const ask = kind => {
-  bub.off(); down = null; const p = G.p, bs = $('answers').children, q = G.q = dress(nextQ(kind)); G.kind = kind; p.free = false; G.leapS = p.s; p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; p.base = V0 + Math.min(p.combo, HOT) * GAIN_BASE; G.askAt = G.real; G.slowT = 0; G.sure = G.aimed = G.soft = false; G.aimB = 0; G.readT = !q.opts ? 0 : (READ0 + READ1 * (q.q.length + q.opts.reduce((n, o) => n + o.t.length, 0))) / G.k;
+  bub.off(); down = null; hideToast(); const p = G.p, bs = $('answers').children, q = G.q = dress(nextQ(kind)); G.kind = kind; p.free = false; G.leapS = p.s; p.phase = 'run'; p.sel = null; p.bet = false; p.cut = -1; p.base = V0 + Math.min(p.combo, HOT) * GAIN_BASE; G.askAt = G.real; G.slowT = 0; G.sure = G.aimed = G.soft = false; G.aimB = 0; G.readT = !q.opts ? 0 : (READ0 + READ1 * (q.q.length + q.opts.reduce((n, o) => n + o.t.length, 0))) / G.k;
   G.gold = p.leg > 0 && (++G.goldWait >= GOLD_WAIT || rng(G.seed, 'gold', p.leg)() < GOLD_ODDS); if (G.gold) { G.goldWait = 0; sfx.gold(); fx.burst(me.g.position, 40, { power: 12, vz: -30, kind: 3, gold: true, size: 1.1 }); }
   $('qsub').textContent = (G.gold ? '金题双倍，' : '') + `${{ slow: '慢镜头', air: '选落点', chain: '连环门', sort: '左右分拣', hole: '弹珠进洞' }[kind]}　${SUBJECTS[q.sub].name}${q.year ? ' ' + q.year : ''}` + (q.old ? '，上次错过' : ''); $('qtext').textContent = q.q; $('qtext').className = q.q.length > 18 ? 'long' : '';
   $('card').className = 'away'; $('answers').className = 'away'; void $('card').offsetWidth; $('card').className = `${kind} ${G.gold ? 'gold' : q.old ? 'old' : ''}`; $('answers').className = 'live ' + kind; { const e = $('qtext'); if (e.offsetHeight > parseFloat(getComputedStyle(e).fontSize) * 2.7) e.classList.add('flow'); } // 最多两行，别顶到球
@@ -469,16 +470,17 @@ const ask = kind => {
 /* ---------- 左右分拣 ---------- */
 const startSort = q => {
   const p = G.p, [a, b] = [0, 1].map(t => q.cards.filter(c => c.to === t)), r = rng(G.seed, 'sort', q.id), n = clamp(2 + (r() * 3 | 0), 6 - b.length, a.length), cards = mix([...a.slice(0, n), ...b.slice(0, 6 - n)], r); // 六张，每边至少两张
-  const beat = BEAT / G.k; let t = 0; G.sort = { cards, i: 0, beat, t: G.mt % beat, endB: 0, at: cards.map((_, i) => t += CARDS[i] * beat), end: 0, marks: [], hits: [], pull: 0, id: null, touched: false }; p.lane = 1; sorter.start(cards.map(c => c.t), q.sides);
+  const beat = BEAT / G.k; let t = 0; G.sort = { cards, gas: 0, i: 0, beat, t: G.mt % beat, endB: 0, at: cards.map((_, i) => t += CARDS[i] * beat), end: 0, marks: [], hits: [], pull: 0, id: null, touched: false }; p.lane = 1; sorter.start(cards.map(c => c.t), q.sides, cards.map(c => c.to));
   $('run').innerHTML = '<i></i>'.repeat(6); marks(); sfx.slow();
 };
 const marks = () => { const z = G.sort; [...$('run').children].forEach((e, i) => { e.className = i < z.marks.length ? z.marks[i] ? z.hits[i] === 2 ? 'ok top' : 'ok' : 'no' : i === z.i ? 'now' : ''; }); };
 const drag = k => { const z = G.sort; z.pull = k; z.touched ||= k !== 0; };
 const sorting = () => mode === 'race' && G?.sort && G.kind === 'sort' && G.p.phase === 'run' && !G.p.free && !G.sort.end && G.count <= 0 ? G.sort : null;
-const sendSide = side => { // 把眼前这张字牌甩进左边或右边的光环。越贴着落点甩，评价越高
+const near = off => clamp(1 - (off - .05) / .5, 0, 1) ** 1.3; // 离落点差 off 秒，换来多少冲劲：正中是 1，越偏越少，差半秒多就没有
+const sendSide = side => { // 把眼前这张字牌甩进左边或右边的光环。越贴着落点甩，评价越高，冲得也越猛
   const p = G.p, z = sorting(); if (!z) return; const c = z.cards[z.i], ok = c.to === side, off = Math.abs(z.at[z.i] - z.t), hit = off < ON ? 2 : off < NEAR ? 1 : 0; z.marks.push(ok); z.hits.push(ok ? hit : -1); sorter.send(z.i, side, ok, ok ? .5 + hit * .25 : 0); p.vx += side ? 44 : -44;
   z.touched = true; buzz(ok ? hit === 2 ? [12, 20, 22] : 14 : [30, 40, 30]);
-  if (ok) { const n = z.marks.filter(Boolean).length; sfx.swish(n - 1); if (hit === 2) sfx.snare(); p.burst = Math.max(p.burst, .3 + hit * .12); punch = Math.max(punch, .24 + hit * .1); score(20 + n * 10 + hit * 20); grade(hit, side); if (hit === 2) gain(1); } else { sfx.thud(); grade(-1, side); } nextCard(ok);
+  if (ok) { const n = z.marks.filter(Boolean).length; sfx.swish(n - 1); if (hit === 2) sfx.snare(); const q = near(off); z.gas = Math.max(z.gas, q); if (q > 0) { p.burst = Math.max(p.burst, q * .8); punch = Math.max(punch, q * .6); } if (hit === 2) kick(.6, 2); score(20 + n * 10 + hit * 20); grade(hit, side); if (hit === 2) gain(1); } else { z.gas = 0; sfx.thud(); grade(-1, side); } nextCard(ok);
 };
 const grade = (hit, side) => { const e = $('beat'); e.style.left = `${side === undefined ? 50 : side ? 82 : 18}%`; e.style.top = `calc(${(1 - sorter.low) * 50}% + 150px)`; e.textContent = hit < 0 ? side === undefined ? '漏了' : '错了' : ['好', '漂亮', '完美'][hit]; e.className = ''; void e.offsetWidth; e.className = hit < 0 ? 'miss' : hit === 2 ? 'perf' : 'good'; }; // 评价从甩进去的那一边冒出来
 const nextCard = ok => {
@@ -488,8 +490,8 @@ const nextCard = ok => {
 };
 const stepSort = dt => {
   const z = G.sort, p = G.p; if (!z || p.phase !== 'run') return; if (z.end) { if (G.mt / G.bt >= z.endB) { z.end = 0; settle(z.ok); } return; }
-  z.t += dt;
-  if (z.t > z.at[z.i] + LATE) { z.marks.push(false); z.hits.push(-1); sorter.miss(z.i); grade(-1); p.v *= .75; fx.burst(me.g.position, 24, { power: 9, vz: -p.v, kind: 2, size: 1 }); kick(.35, 1); sfx.thud(); buzz(40); nextCard(false); }
+  z.t += dt; z.gas *= Math.exp(-.8 * dt); // 冲一下，慢慢回落，下一张再冲
+  if (z.t > z.at[z.i] + LATE) { z.marks.push(false); z.hits.push(-1); z.gas = 0; sorter.miss(z.i); grade(-1); sfx.thud(); buzz(40); nextCard(false); }
 };
 /* 滑动：按在哪都行，字牌跟着手指走。划够了当场甩出去，手不用抬，接着划下一张 */
 const slide = {
@@ -652,14 +654,14 @@ const reward = wager => { // 答对一题值多少
   return [G.gold ? '金题' : G.kind === 'chain' ? '全中' : word, `+${n}`, wager ? '加注成功' : G.combo > 1 ? `连对 ${G.combo}` : ''].filter(Boolean).join('　');
 };
 const heatOf = r => Math.min(r.combo, HOT) / HOT; // 连对的热度，0 到 1，速度和特效都跟着它涨
-const cross = r => { r.combo = r.ok ? r.combo + 1 : 0; r.base = V0 + Math.min(r.combo, HOT) * GAIN_BASE; r.phase = r.ok ? 'ok' : 'tube'; r.tube = r.skip = 0; r.dur = r.ok ? TUBE_OK : TUBE_NO; r.sel = null; }; // 见分晓：对了冲刺，错了被裹住，路接着走
+const cross = (r, light) => { r.combo = r.ok ? r.combo + 1 : 0; r.base = V0 + Math.min(r.combo, HOT) * GAIN_BASE; r.phase = r.ok || light ? 'ok' : 'tube'; r.tube = r.skip = 0; r.dur = r.ok ? TUBE_OK : TUBE_NO; r.sel = null; }; // 见分晓：对了冲刺，错了被裹住，路接着走。light：答错也不困住
 const land = () => { const p = G.p; if (p.sel === null) G.think = G.aimed ? G.aimT - G.askAt : 99; settle(!!G.q.opts[p.lane].ok); };
 const settle = (ok, door) => { // 一题见分晓。door：连环门里出错的那一道
-  const p = G.p, q = G.q, chain = G.kind === 'chain', z = G.kind === 'sort' ? G.sort : null, o = chain ? door : z ? null : q.opts[p.lane], wager = p.bet; if (chain) G.think = 3; const slips = z ? z.cards.filter((c, i) => z.marks[i] === false) : []; p.ok = ok; cross(p); G.combo = p.combo; G.maxCombo = Math.max(G.maxCombo, G.combo); const words = ok ? reward(wager) : ''; G.log.push({ q, pick: o, ok, old: q.old, slips, kind: G.kind }); p.beats = []; p.bet = false; const now = Math.round(G.mt / G.bt), R = G.k < 1 ? RINGS.slow : RINGS.n; G.nextB = now + 1; G.stars = G.stars.filter(t => t.got || t.miss); G.lockB = null; G.lockS = 0; G.runB = now + RUN; p.outB = now + 2;
-  if (!ok) { p.rings = R.slice(0, 3).map(b => now + b); p.outB = Math.max(p.rings[2] + 1, now + R[3] + (wager ? 2 : chain ? -Math.round(G.di * .8) : z ? -Math.round((z.marks.length - OOPS) * .7) : 0)); compose(now + 3, [0, 3]); G.flow = 0; } // 连环门撞对得越多，困得越短
+  const p = G.p, q = G.q, chain = G.kind === 'chain', z = G.kind === 'sort' ? G.sort : null, o = chain ? door : z ? null : q.opts[p.lane], wager = p.bet; if (chain) G.think = 3; const slips = z ? z.cards.filter((c, i) => z.marks[i] === false) : []; p.ok = ok; cross(p, z); G.combo = p.combo; G.maxCombo = Math.max(G.maxCombo, G.combo); const words = ok ? reward(wager) : ''; G.log.push({ q, pick: o, ok, old: q.old, slips, kind: G.kind }); p.beats = []; p.bet = false; const now = Math.round(G.mt / G.bt), R = G.k < 1 ? RINGS.slow : RINGS.n; G.nextB = now + 1; G.stars = G.stars.filter(t => t.got || t.miss); G.lockB = null; G.lockS = 0; G.runB = now + RUN; p.outB = now + 2;
+  if (!ok && z) { p.outB = now + 3; G.runB = now + 3 + RUN; G.toastB = now + 8; G.flow = 0; } else if (!ok) { p.rings = R.slice(0, 3).map(b => now + b); p.outB = Math.max(p.rings[2] + 1, now + R[3] + (wager ? 2 : chain ? -Math.round(G.di * .8) : 0)); compose(now + 3, [0, 3]); G.flow = 0; } // 连环门撞对得越多，困得越短
   if (ok && wager) { p.v = top(p); p.burst = BET_BURST; kick(1, 4); if (++G.betWins === 3) { fx.coins(3.5); egg('coin', '落袋为安'); } } else kick(ok ? .6 + heatOf(p) * .4 : .35, ok ? 2 + Math.round(heatOf(p) * 4) : 1); // 加注答对，当场起飞
   if (single()) gateHit = { ok: q.opts.findIndex(x => x.ok), at: p.lane, t: 0 }; if (G.kind === 'air' && ok) { p.jump = .8; p.burst = Math.max(p.burst, .9); } // 踩中蹦床，弹起来
-  if (!ok) fx.burst(me.g.position, 46, { power: 10, vz: -SLOW, kind: 2, size: 1.2, g: 5 });
+  if (!ok && !z) fx.burst(me.g.position, 46, { power: 10, vz: -SLOW, kind: 2, size: 1.2, g: 5 });
   p.leg++; halo.set(false);
   const t = $('toast'); [...$('answers').children].forEach((b, i) => { b.className = z ? '' : chain ? (door && i === door.lane ? 'no' : '') : q.opts[i].ok ? 'ok' : i === p.lane ? 'no' : ''; }); $('answers').className = 'done ' + G.kind; $('card').className = 'away';
   if (!ok) { const right = q.opts?.find(x => x.ok), last = slips.at(-1), first = slips.length > 1 && slips[0]; t.innerHTML = z ? `<small>${q.sides[last.to]}</small><b>${esc(last.t)}</b><p>${esc(last.why)}</p>${first ? `<p class="x">${esc(first.t)}是${q.sides[first.to]}：${esc(first.why)}</p>` : ''}` : chain ? `<small>${o.ok ? '这个该撞' : '这个该躲'}</small><b>${esc(o.t)}</b><p>${esc(o.why)}</p>` : `<small>正确答案</small><b>${esc(right.t)}</b><p>${esc(right.why)}</p><p class="x">你选了${esc(o.t)}：${esc(o.why)}</p>`; t.className = 'on bad'; }
@@ -679,7 +681,8 @@ const pace = (r, v, way, dt) => { // 过了 dt 秒，速度变成多少。往前
   if (r.done) return v * Math.exp(-1.3 * dt); // 冲线后滑行
   if (r.phase === 'tube') return v + (SLOW - v) * (1 - Math.exp(-7 * dt));
   if (r.phase === 'ok') return v + (top(r) - v) * go;
-  if (mine && (G.kind === 'chain' || G.kind === 'sort')) return v + (r.base + 4 - v) * Math.min(1, dt * 2.5); // 连环门里匀速，好看清
+  if (mine && G.kind === 'sort') { const to = r.base + 4 + Math.max(0, top(r) - r.base - 4) * G.sort.gas; return v + (to - v) * Math.min(1, dt * (to > v ? 7 : 2.5)); } // 分拣：踩得越准冲得越快
+  if (mine && G.kind === 'chain') return v + (r.base + 4 - v) * Math.min(1, dt * 2.5); // 连环门里匀速，好看清
   if (mine && G.kind === 'air' && r.sel === null) return v + ((G.gateS - G.leapS) / FLY / way - v) * Math.min(1, dt * 5); // 飞在空中，落地时间固定
   if (r.brake > 0) return v + (Math.min(v, V0) - v) * (1 - Math.exp(-14 * dt));
   return v + (r.sel === null ? (r.base - v) * Math.min(1, dt * 2) : (top(r) - v) * go);
@@ -721,7 +724,7 @@ const step = dt => {
   { const p = G.p, m = G.tb ? 'hole' : p.phase === 'tube' ? 'tube' : p.phase !== 'run' || p.free ? 'run' : G.kind === 'slow' && p.sel !== null || G.kind === 'air' && p.sel !== null ? 'run' : G.kind; // 看题时只剩心跳和长音，一选定鼓就回来；连对越多，乐器叠得越厚
     G.mt += dt; music.step(G.mt, G.bt, m, Math.min(3, (G.combo >> 1) + (G.flow > .7 ? 1 : 0) + (p.free && !G.next ? 2 : 0)), b => p.rings.includes(b)); if (p.phase === 'tube') beatClock(p); }
   if (G.tb) { G.warp = 0; return stepTable(dt); } // 圆台上时间暂停，对手和计时都停着
-  if (G.kind === 'sort' && !G.p.free) stepSort(dt); if (mode !== 'race') return;
+  if (G.kind === 'sort' && !G.p.free) stepSort(dt); if (G.toastB && G.mt / G.bt > G.toastB) hideToast(); if (mode !== 'race') return;
   { // 慢镜头：全场连同计时一起变慢，看完一选就恢复；拖太久也会恢复
     G.real += dt; const p = G.p, slow = G.kind === 'slow' && p.phase === 'run' && !p.free && p.sel === null && G.slowT < G.readT; if (slow) { G.slowT += dt; if (G.slowT >= G.readT) { G.soft = true; if (G.aimed) settleAim(); } }
     if (G.aimB && G.mt / G.bt >= G.aimB) settleAim(); G.glow += (G.flow - G.glow) * (1 - Math.exp(-dt * (G.flow > G.glow ? .9 : 2.5)));
@@ -792,7 +795,7 @@ let palAt = 0, palX = 0, palY = 0; const palTag = (now, p) => {
 };
 const draw = (dt, now) => {
   const warp = mode === 'race' && G ? G.warp : 1, wdt = dt * warp; slowK = mode === 'race' && !G?.tb ? clamp((1 - warp) / (1 - WARP), 0, 1) : 0;
-  { const p = G?.p, want = !p || G.count > 0 || mode !== 'race' ? 0 : Math.max(p.bk, p.phase === 'tube' ? .85 * ease(p.skip * 2.2) : clamp((p.v - V0) / (VMAX - V0), 0, 1) * .3, p.phase === 'ok' ? .62 + heat * .3 : 0, p.phase === 'tube' ? 0 : heat * .42, sprinting() ? G.flow * .5 : 0, p.air ? .55 : 0, sideK * .75, p.in > .09 ? .42 : 0); boost += (want - boost) * (1 - Math.exp(-(want > boost ? 11 : 3) * dt)); punch *= Math.exp(-3.6 * dt); heat += ((p && mode === 'race' ? heatOf(p) : 0) - heat) * (1 - Math.exp(-2.2 * dt)); }
+  { const p = G?.p, want = !p || G.count > 0 || mode !== 'race' ? 0 : Math.max(p.bk, p.phase === 'tube' ? .85 * ease(p.skip * 2.2) : clamp((p.v - V0) / (VMAX - V0), 0, 1) * .3, p.phase === 'ok' ? p.ok ? .62 + heat * .3 : .15 : 0, p.phase === 'tube' ? 0 : heat * .42, sprinting() ? G.flow * .5 : 0, p.air ? .55 : 0, sideK * .75, p.in > .09 ? .42 : 0); boost += (want - boost) * (1 - Math.exp(-(want > boost ? 11 : 3) * dt)); punch *= Math.exp(-3.6 * dt); heat += ((p && mode === 'race' ? heatOf(p) : 0) - heat) * (1 - Math.exp(-2.2 * dt)); }
   if (jobs.length) jobs.shift()();
   halo.step(dt); const p = G?.p; let speed = V0, z;
   if (mode === 'home' || mode === 'load') { homeS += dt * 15; if (homeS > 300 && !homeOut) { homeOut = true; canvas.style.opacity = 0; } if (homeS > 312) { homeS = 0; homeOut = false; canvas.style.opacity = 1; layTrack(makeTrack(['bend'], true)); me.hist.length = 0; }
