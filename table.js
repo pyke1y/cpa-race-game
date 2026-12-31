@@ -1,18 +1,12 @@
-// 弹珠进洞：悬在赛道上空的圆台。这里只管圆台自己：样子、滚动、碰撞、瞄准线。什么时候上台、进洞之后怎样，由 game.js 决定。
+// 弹珠进洞：悬在赛道上空的圆台。这里只管圆台的样子和瞄准线，布局和碰撞在 pins.js。什么时候上台、进洞之后怎样，由 game.js 决定。
 // 台面坐标：x 向右，z 朝向镜头，台面高度是 0。球拉得越远打得越快。
 import * as T from './vendor/three.module.min.js';
+import { BALL, HOLE, WALL, START, LAYOUTS, build, moveAll, roll, speedOf } from './pins.js';
 import { candy, paintPlate, plate, swirl } from './kit.js';
 
-const BALL = 1.15, HOLE = 1.85, WALL = 9.5, PULL = 5.2; // 球、洞、台边的半径；最多往后拉多远；圆台离路面多高
-export const HIGH = 9;
-const DRAG = .55, ROUGH = 5, MAXV = 35, START = [0, 6.3];
+const PULL = 5.6; // 最多往后拉多远
+export const HIGH = 9; // 圆台离路面多高
 const HUES = [['#ff5f9a', '#ffc0da'], ['#ff9a2e', '#ffe2a0'], ['#8a5cf0', '#d9c4ff']];
-/* 三张台面。柱子只摆在路线之间和洞的后面，从起点到三个洞都有一条直路；偏了会被柱子弹开，也可能弹进别的洞 */
-const LAYOUTS = [
-  { holes: [[-5.1, -2.2], [0, -5.7], [5.1, -2.2]], posts: [[-2.55, -3.9, .85], [2.55, -3.9, .85]] },
-  { holes: [[-5.5, -1.4], [0, -4.4], [5.5, -1.4]], posts: [[-3.5, -5.6, .9], [3.5, -5.6, .9], [0, -7.7, .75]] },
-  { holes: [[-5.1, -3], [0, -6], [5.1, -3]], posts: [], orbit: { at: [[-2.5, -4.3], [2.5, -4.3]], r: .22, n: 2, w: 2.6, size: .65 } }, // 两根柱子各自打转
-];
 const smooth = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
 export const makeTable = (scene, FS) => {
@@ -31,9 +25,9 @@ export const makeTable = (scene, FS) => {
     fragmentShader: 'uniform sampler2D m; uniform float t; varying vec2 q; varying vec3 w; void main(){ vec3 c = texture2D(m, q).rgb; vec3 V = normalize(cameraPosition - w); float f = pow(1. - V.y, 3.), x = q.x * .8 + q.y + V.x * .4, s = smoothstep(.1, 0., abs(fract(x * .5 - t * .07) - .5) - .05); c = mix(c, vec3(1.), s * .32 + f * .4); gl_FragColor = vec4(c, 0.); }' }), top = add(new T.BufferGeometry(), topM);
   const rim = add(new T.TorusGeometry(WALL + .55, .55, 22, 110).rotateX(Math.PI / 2), candy('#ff9ac4', '#b07cf2')); rim.position.y = .32;
   const trimM = candy('#fff3cf', '#ffb545'), trim = add(new T.TorusGeometry(WALL + 1.02, .16, 10, 110).rotateX(Math.PI / 2), trimM); trim.position.y = .62;
-  add(new T.LatheGeometry([[0, -4.4], [3, -4.3], [6.4, -3.8], [8.6, -2.8], [9.8, -1.3], [10.35, .15]].map(a => new T.Vector2(...a)), 72), candy('#ffd9ea', '#a679ee', { side: T.DoubleSide }));
-  const knobM = candy('#ffffff', '#ffc4dc'); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .5; add(new T.SphereGeometry(.55, 18, 12), knobM).position.set(Math.cos(a) * 7.9, -3.4, Math.sin(a) * 7.9); }
-  const PN = 36, pearls = new T.InstancedMesh(new T.SphereGeometry(.2, 12, 8), new T.MeshBasicMaterial(), PN), m4 = new T.Matrix4(), col = new T.Color(); pearls.frustumCulled = false; up.add(pearls);
+  add(new T.LatheGeometry([[0, -4.4], [3, -4.3], [6.4, -3.8], [8.6, -2.8], [9.8, -1.3], [10.35, .15]].map(([x, y]) => new T.Vector2(x * WALL / 9.5, y)), 72), candy('#ffd9ea', '#a679ee', { side: T.DoubleSide }));
+  const knobM = candy('#ffffff', '#ffc4dc'); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .5; add(new T.SphereGeometry(.55, 18, 12), knobM).position.set(Math.cos(a) * WALL * .83, -3.4, Math.sin(a) * WALL * .83); }
+  const PN = 44, pearls = new T.InstancedMesh(new T.SphereGeometry(.2, 12, 8), new T.MeshBasicMaterial(), PN), m4 = new T.Matrix4(), col = new T.Color(); pearls.frustumCulled = false; up.add(pearls);
   for (let i = 0; i < PN; i++) { const a = i / PN * Math.PI * 2; pearls.setMatrixAt(i, m4.makeTranslation(Math.cos(a) * (WALL + .55), .92, Math.sin(a) * (WALL + .55))); pearls.setColorAt(i, col.set('#fff')); }
   // 台底往路面照的一束光，远远就能看见
   const beamT = cv(4, 128, (q, w, h) => { const r = q.createLinearGradient(0, 0, 0, h); r.addColorStop(0, '#ffffffb0'); r.addColorStop(1, '#ffffff00'); q.fillStyle = r; q.fillRect(0, 0, w, h); });
@@ -47,7 +41,12 @@ export const makeTable = (scene, FS) => {
   const star = new T.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, q = i % 2 ? .2 : .44; i ? star.lineTo(Math.sin(a) * q, Math.cos(a) * q) : star.moveTo(Math.sin(a) * q, Math.cos(a) * q); }
   const postG = new T.LatheGeometry([[.62, 0], [.62, .75], [1, .95], [1.02, 1.2], [.9, 1.5], [.55, 1.72], [0, 1.8]].map(a => new T.Vector2(...a)), 40), starG = new T.ExtrudeGeometry(star, { depth: .1, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 2 }).rotateX(-Math.PI / 2);
   // 透明通道写 0，柱子就不会泛白
-  const posts = [0, 1, 2].map(() => { const k = new T.Group(), m = candy('#ffd35c', '#ee6a2c'); m.uniforms.al.value = 0; up.add(k); k.isHole = true; shade(k, 1.75, .6); add(postG, m, k); add(starG, new T.MeshBasicMaterial({ color: '#ffffff' }), k).position.y = 1.78; return { k, m, x: 0, z: 0, r: 1, vx: 0, vz: 0, pop: 0 }; });
+  const posts = Array.from({ length: 10 }, (_, i) => { const k = new T.Group(), m = [candy('#ffd35c', '#ee6a2c'), candy('#ff9fd0', '#d02c7e'), candy('#b79bff', '#6238d6')][i % 3]; m.uniforms.al.value = 0; up.add(k); k.isHole = true; shade(k, 1.75, .6); const body = add(postG, m, k), top = add(starG, new T.MeshBasicMaterial({ color: '#ffffff' }), k); top.position.y = 1.78; return { k, m, body, top, p: null, pop: 0 }; });
+  const GOLD = [new T.Color('#ffd35c'), new T.Color('#ee6a2c')], ROSE = [new T.Color('#ff9fd0'), new T.Color('#d02c7e')], VIO = [new T.Color('#b79bff'), new T.Color('#6238d6')];
+  // 挡板：两头圆的糖果棒，会转的中间有个金色转轴
+  const hubG = new T.LatheGeometry([[.7, 0], [.7, 1.2], [.55, 1.5], [0, 1.62]].map(a => new T.Vector2(...a)), 32), bars = [0, 1].map(() => { const k = new T.Group(), m = candy('#c4abff', '#6f42e6'), hub = candy('#ffd35c', '#ee6a2c'); m.uniforms.al.value = hub.uniforms.al.value = 0; up.add(k); const sh = add(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: shadeT, transparent: true, opacity: .5, depthWrite: false, fog: false }), k); sh.position.y = .03; sh.renderOrder = 1; const body = add(new T.BufferGeometry(), m, k), pin = add(hubG, hub, k); body.position.y = .78; return { k, m, sh, body, pin, p: null, pop: 0 }; });
+  // 会动的东西走哪条线，台面上有一道浅浅的槽
+  const railM = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .62, depthWrite: false, fog: false, side: T.DoubleSide }), rails = [0, 1].map(() => { const m = add(new T.BufferGeometry(), railM); m.renderOrder = 1; m.position.y = .025; return m; });
 
   /* 瞄准：一串往前流的光点、身后的拉力带、手指的位置 */
   const DN = 30, dotT = cv(64, 64, q => { q.fillStyle = '#ffffff'; q.beginPath(); q.arc(32, 32, 30, 0, 7); q.fill(); q.fillStyle = '#ff4f90'; q.beginPath(); q.arc(32, 32, 20, 0, 7); q.fill(); });
@@ -61,24 +60,13 @@ export const makeTable = (scene, FS) => {
   const tip = add(new T.PlaneGeometry(2.3, 2.3).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: tipT, transparent: true, depthWrite: false, depthTest: false, fog: false })); tip.renderOrder = 9; tip.position.y = .3;
   const base = add(new T.RingGeometry(BALL * 1.18, BALL * 1.42, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ff5f9a', transparent: true, depthWrite: false, fog: false })); base.position.y = .06; base.renderOrder = 2;
 
-  let L = LAYOUTS[0], clock = 0, pull = null, seen = 0, idle = 0, flash = 0; const ball = { x: 0, z: 0, vx: 0, vz: 0 };
-  const orbit = (t, i, o = L.orbit) => { const a = t * o.w + i * Math.PI * 2 / o.n; const [x, z] = o.at[i]; return [x + Math.cos(a) * o.r, z + Math.sin(a) * o.r, -Math.sin(a) * o.r * o.w, Math.cos(a) * o.r * o.w]; };
-  const movePosts = t => { if (L.orbit) for (let i = 0; i < L.orbit.n; i++) { const [x, z, vx, vz] = orbit(t, i); Object.assign(posts[i], { x, z, vx, vz }); } };
-  /* 滚一小步。真打和画瞄准线用的是同一段，所以线指到哪，球就到哪 */
-  const roll = (b, h) => {
-    let hit = null; const v = Math.hypot(b.vx, b.vz); if (v > 0) { const k = Math.max(0, v - (ROUGH + DRAG * v) * h) / v; b.vx *= k; b.vz *= k; } b.x += b.vx * h; b.z += b.vz * h;
-    for (const p of posts) { if (!p.r) continue; const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz) || 1e-6, D = p.r + BALL; if (d >= D) continue; const nx = dx / d, nz = dz / d, vn = (b.vx - p.vx) * nx + (b.vz - p.vz) * nz; b.x = p.x + nx * D; b.z = p.z + nz * D; if (vn < 0) { const kick = vn < -3 ? 5 : 0; b.vx += (-1.9 * vn + kick) * nx; b.vz += (-1.9 * vn + kick) * nz; hit = { k: 'post', p, v: -vn }; } }
-    { const d = Math.hypot(b.x, b.z), lim = WALL - BALL; if (d > lim) { const nx = b.x / d, nz = b.z / d, vn = b.vx * nx + b.vz * nz; b.x = nx * lim; b.z = nz * lim; if (vn > 0) { b.vx -= 1.84 * vn * nx; b.vz -= 1.84 * vn * nz; hit = { k: 'wall', v: vn }; } } }
-    for (let i = 0; i < 3; i++) { const o = holes[i], dx = o.x - b.x, dz = o.z - b.z, d = Math.hypot(dx, dz); if (d >= HOLE) continue; const s = Math.hypot(b.vx, b.vz); if (d < HOLE * .3 || d < HOLE * .58 && s < 27) return { k: 'in', i, v: s }; const a = (26 + 80 * (1 - d / HOLE)) * h / (d || 1); b.vx += dx * a; b.vz += dz * a; } // 洞沿会把球往里带；太快会从洞上飞过去
-    return hit;
-  };
+  let L = LAYOUTS[0], list = build(L), clock = 0, pull = null, seen = 0, idle = 0, flash = 0; const ball = { x: 0, z: 0, vx: 0, vz: 0 };
   const H = 1 / 240; let rest = 0;
-  const speedOf = k => k <= 0 ? 0 : 7 + (MAXV - 7) * k;
   const path = []; let aimed = -1, stop = null;
   const trace = (dx, dz, k) => { // 照现在这样松手，会滚到哪
-    path.length = 0; aimed = -1; stop = null; const b = { x: ball.x, z: ball.z, vx: dx * speedOf(k), vz: dz * speedOf(k) }; let far = 0, end = 1.15, t = 0, n = 0; const keep = posts.map(p => [p.x, p.z, p.vx, p.vz]);
-    for (; t < end && path.length < 200; t += H) { if (L.orbit) movePosts(clock + t); const x = b.x, z = b.z, e = roll(b, H); far += Math.hypot(b.x - x, b.z - z); if (e?.k === 'in') { aimed = e.i; path.push([holes[e.i].x, holes[e.i].z, far]); break; } if (e && ++n === 1) stop = [b.x, b.z]; if (e && n === 2) break; if (e && n === 1) end = Math.min(end, t + .42); if (++seen % 3 === 0) path.push([b.x, b.z, far]); if (Math.hypot(b.vx, b.vz) < .4) break; }
-    posts.forEach((p, i) => { [p.x, p.z, p.vx, p.vz] = keep[i]; });
+    path.length = 0; aimed = -1; stop = null; const b = { x: ball.x, z: ball.z, vx: dx * speedOf(k), vz: dz * speedOf(k) }; let far = 0, end = 1.3, t = 0, n = 0; 
+    for (; t < end && path.length < 200; t += H) { moveAll(list, clock + t); const x = b.x, z = b.z, e = roll(b, H, list, holes); far += Math.hypot(b.x - x, b.z - z); if (e?.k === 'in') { aimed = e.i; path.push([holes[e.i].x, holes[e.i].z, far]); break; } if (e && ++n === 1) stop = [b.x, b.z]; if (e && n === 2) break; if (e && n === 1) end = Math.min(end, t + .42); if (++seen % 3 === 0) path.push([b.x, b.z, far]); if (Math.hypot(b.vx, b.vz) < .4) break; }
+    moveAll(list, clock);
   };
   const v3 = new T.Vector3(), drawPath = (now, al) => {
     let n = 0; const step = 1.02, off = now * .006 % step, total = path.length ? path.at(-1)[2] : 0; let j = 0;
@@ -92,11 +80,13 @@ export const makeTable = (scene, FS) => {
 
   const api = {
     g, ball, holes, posts, get aimed() { return aimed; }, get pull() { return pull; },
-    setup(n, opts, r) { // 换一张台面，写上三个答案
-      L = LAYOUTS[n % LAYOUTS.length]; clock = r * 6; const s = new T.Shape(); s.absarc(0, 0, WALL + .5, 0, Math.PI * 2);
+    setup(n, opts, at) { // 换一张台面，写上三个答案。at：节拍钟走到第几秒，会动的东西跟着它转
+      L = LAYOUTS[n % LAYOUTS.length]; clock = at; list = build(L); const s = new T.Shape(); s.absarc(0, 0, WALL + .5, 0, Math.PI * 2);
       L.holes.forEach(([x, z], i) => { const h = holes[i]; h.x = x; h.z = z; h.lit = 0; h.h.position.set(x, 0, z); h.h.scale.setScalar(1); const p = new T.Path(); p.absarc(x, -z, HOLE, 0, Math.PI * 2); s.holes.push(p); h.sign.m.position.set(x, 2.6, z - 1.5); h.sign.m.material.opacity = 1; if (h.sign.text !== opts[i]) paintPlate(h.sign, opts[i], FS); });
-      const geo = new T.ShapeGeometry(s, 56).rotateX(-Math.PI / 2), P = geo.attributes.position, U = geo.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, P.getX(i) / 20 + .5, -P.getZ(i) / 20 + .5); top.geometry.dispose(); top.geometry = geo;
-      posts.forEach((p, i) => { const a = L.posts[i]; Object.assign(p, a ? { x: a[0], z: a[1], r: a[2], vx: 0, vz: 0 } : L.orbit && i < L.orbit.n ? { r: L.orbit.size } : { r: 0 }); p.k.visible = p.r > 0; }); movePosts(clock);
+      const geo = new T.ShapeGeometry(s, 56).rotateX(-Math.PI / 2), P = geo.attributes.position, U = geo.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, P.getX(i) / (WALL + .5) / 2 + .5, -P.getZ(i) / (WALL + .5) / 2 + .5); top.geometry.dispose(); top.geometry = geo;
+      const ps = list.filter(p => !p.bar), bs = list.filter(p => p.bar); posts.forEach((o, i) => { const p = o.p = ps[i]; o.k.visible = !!p; if (!p) return; const c = p.go ? GOLD : p.r > .78 ? ROSE : VIO; o.m.uniforms.a.value.copy(c[0]); o.m.uniforms.b.value.copy(c[1]); o.pop = 0; }); // 会动的金色，大的粉，小的紫
+      bars.forEach((o, i) => { const p = o.p = bs[i]; o.k.visible = !!p; if (!p) return; o.body.geometry.dispose(); o.body.geometry = new T.CapsuleGeometry(p.r, p.half * 2, 8, 20).rotateZ(Math.PI / 2).scale(1, 1.5, 1); o.sh.scale.set(p.half * 2 + 2.4, 1, 2.2); o.pin.visible = !!p.w; o.pop = 0; });
+      const go = L.posts.find(p => p[3]); rails.forEach((m, i) => { m.geometry.dispose(); const g = go?.[3], b = L.bars[i]; m.visible = i === 0 && !!g || !!b?.[4]; if (!m.visible) return; if (b?.[4]) { m.geometry = new T.RingGeometry(b[3] + .3, b[3] + .42, 56).rotateX(-Math.PI / 2); m.position.set(b[0], .025, b[1]); } else { m.geometry = g.ring ? new T.RingGeometry(g.ring - .07, g.ring + .07, 72).rotateX(-Math.PI / 2) : new T.PlaneGeometry(g.slide * 2, .16).rotateX(-Math.PI / 2); m.position.set(go[0], .025, go[1]); } }); moveAll(list, clock);
       Object.assign(ball, { x: START[0], z: START[1], vx: 0, vz: 0 }); pull = null; rest = flash = idle = 0;
     },
     /* 手指拖动：从按下的地方往后拉，球就朝反方向打 */
@@ -105,10 +95,10 @@ export const makeTable = (scene, FS) => {
     sign(i, out) { const m = holes[i].sign.m; m.updateWorldMatrix(true, false); return out.set(0, 1.5, 0).applyMatrix4(m.matrixWorld); }, // 答案牌的上沿
     drop() { pull = null; },
     shoot() { const p = pull; pull = null; if (!p || p.k < .08) return false; const v = speedOf(p.k); ball.vx = p.x * v; ball.vz = p.z * v; return p.k; },
-    toward(i) { const h = holes[i], dx = h.x - ball.x, dz = h.z - ball.z, d = Math.hypot(dx, dz) || 1; pull = { x: dx / d, z: dz / d, k: Math.min(1, .3 + d / 26) }; }, // 键盘用：直直打向某个洞
+    toward(i) { const h = holes[i], dx = h.x - ball.x, dz = h.z - ball.z, d = Math.hypot(dx, dz) || 1; pull = { x: dx / d, z: dz / d, k: Math.min(1, .3 + d / 29) }; }, // 键盘用：直直打向某个洞
     turn(a) { const p = pull || { x: 0, z: -1, k: .6 }, c = Math.cos(a), s = Math.sin(a); pull = { x: p.x * c - p.z * s, z: p.x * s + p.z * c, k: Math.max(.5, p.k) }; },
     step(dt) { // 走一帧，返回这一帧里最重的一次碰撞或者进洞
-      let out = null; clock += dt; rest += dt; while (rest >= H) { rest -= H; movePosts(clock - rest); const e = roll(ball, H); if (e) { if (e.k === 'post') { e.p.pop = 1; flash = 1; } if (e.k === 'in') { ball.x = holes[e.i].x; ball.z = holes[e.i].z; ball.vx = ball.vz = 0; return e; } if (!out || e.v > out.v) out = e; } } return out;
+      let out = null; clock += dt; rest += dt; while (rest >= H) { rest -= H; moveAll(list, clock - rest); const e = roll(ball, H, list, holes); if (e) { if (e.k === 'post') { [...posts, ...bars].find(o => o.p === e.p).pop = 1; flash = 1; } if (e.k === 'in') { ball.x = holes[e.i].x; ball.z = holes[e.i].z; ball.vx = ball.vz = 0; return e; } if (!out || e.v > out.v) out = e; } } return out;
     },
     speed: () => Math.hypot(ball.vx, ball.vz),
     world(x, y, z, out) { up.updateWorldMatrix(true, false); return out.set(x, y, z).applyMatrix4(up.matrixWorld); }, // 台面坐标换成空间位置
@@ -120,8 +110,9 @@ export const makeTable = (scene, FS) => {
       if (show) showPull(pull.x, pull.z, pull.k, now, 1);
       else if (aim && !touched) { idle += dt; const c = Math.max(0, idle - .5) % 2.6 / 2.6, kk = c < .5 ? smooth(c / .5) * .62 : c < .66 ? .62 : 0, a = Math.max(0, idle - .5) % 5.2 < 2.6 ? .42 : -.42; if (kk) showPull(Math.sin(a), -Math.cos(a), kk, now, .75); else { tail.visible = tip.visible = spot.visible = dots.visible = false; aimed = -1; } } // 还没碰过：自己演示一遍往后拉
       else { tail.visible = tip.visible = spot.visible = dots.visible = false; aimed = -1; } tailM.uniforms.t.value = topM.uniforms.t.value = now * .001;
-      holes.forEach((h, i) => { h.lit += ((show && aimed === i ? 1 : 0) - h.lit) * (1 - Math.exp(-14 * dt)); h.s.material.uniforms.t.value = now * .001; h.m.uniforms.hot.value = h.lit * (.5 + .3 * Math.sin(now * .02)); const s = 1 + h.lit * .1; h.r.scale.set(s, 1, s); h.sign.m.quaternion.copy(g.quaternion).invert().multiply(cam.quaternion); h.sign.m.scale.setScalar(1.14 + h.lit * .18); h.sign.m.position.y = 2.6 + Math.sin(now * .002 + i * 2) * .12; h.sign.m.visible = state !== 'far'; });
-      posts.forEach(p => { if (!p.r) return; p.pop = Math.max(0, p.pop - dt * 3.2); const b = Math.sin(p.pop * Math.PI) * .32; p.k.position.set(p.x, 0, p.z); p.k.scale.set(p.r * (1 + b), .95 * (1 - b * .5), p.r * (1 + b)); p.k.rotation.y = now * .0008; p.m.uniforms.hot.value = p.pop * .6; });
+      holes.forEach((h, i) => { h.lit += ((show && aimed === i ? 1 : 0) - h.lit) * (1 - Math.exp(-14 * dt)); h.s.material.uniforms.t.value = now * .001; h.m.uniforms.hot.value = h.lit * (.5 + .3 * Math.sin(now * .02)); const s = 1 + h.lit * .1; h.r.scale.set(s, 1, s); h.sign.m.quaternion.copy(g.quaternion).invert().multiply(cam.quaternion); h.sign.m.scale.setScalar(1.36 + h.lit * .2); h.sign.m.position.y = 2.6 + Math.sin(now * .002 + i * 2) * .12; h.sign.m.visible = state !== 'far'; });
+      posts.forEach(o => { const p = o.p; if (!p) return; o.pop = Math.max(0, o.pop - dt * 3.2); const b = Math.sin(o.pop * Math.PI) * .32; o.k.position.set(p.x, 0, p.z); o.k.scale.set(p.r * (1 + b), .95 * (1 - b * .5), p.r * (1 + b)); o.k.rotation.y = now * .0008; o.m.uniforms.hot.value = o.pop * .6; });
+      bars.forEach(o => { const p = o.p; if (!p) return; o.pop = Math.max(0, o.pop - dt * 3.2); const b = Math.sin(o.pop * Math.PI) * .22; o.k.position.set(p.x, 0, p.z); o.k.rotation.y = -p.a; o.body.scale.set(1, 1 + b, 1 + b * 1.5); o.m.uniforms.hot.value = o.pop * .6; });
     },
   };
   return api;
