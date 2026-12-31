@@ -4,7 +4,7 @@
 import * as T from './vendor/three.module.min.js';
 import { candy, crisp, swirl } from './kit.js';
 
-const SIDE = [['#ff5f9a', '#ffd0e2'], ['#7c56ea', '#d5c6ff']], TILE = [['#ffb3d0', '#f0357f'], ['#c3aeff', '#6236dc']].map(a => a.map(c => new T.Color(c))), W = 6, H = 2;
+const SIDE = [['#ff5f9a', '#ffd0e2'], ['#7c56ea', '#d5c6ff']], TILE = [['#ffb3d0', '#f0357f'], ['#c3aeff', '#6236dc']].map(a => a.map(c => new T.Color(c))), W = 6, H = 2, MAX = 8, DROP = .95;
 const smooth = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
 /* 铺在路面上的两种颜色，从球脚下往前漫开 */
@@ -26,8 +26,8 @@ export const makeSort = (scene, FS) => {
   const sh = new T.Shape(), R = H / 2, x = W / 2 - R; sh.moveTo(-x, -R); sh.lineTo(x, -R); sh.absarc(x, 0, R, -Math.PI / 2, Math.PI / 2); sh.lineTo(-x, R); sh.absarc(-x, 0, R, Math.PI / 2, Math.PI * 1.5);
   const slabG = new T.ExtrudeGeometry(sh, { depth: .34, bevelEnabled: true, bevelSize: .2, bevelThickness: .2, bevelSegments: 5, curveSegments: 20 }).translate(0, 0, -.17), wordG = new T.PlaneGeometry(W, H), haloG = new T.PlaneGeometry(W * 2, H * 3.4);
   const haloC = document.createElement('canvas'); haloC.width = haloC.height = 64; { const q = haloC.getContext('2d'), r = q.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.45, '#fffa'); r.addColorStop(1, '#fff0'); q.fillStyle = r; q.fillRect(0, 0, 64, 64); } const haloT = new T.CanvasTexture(haloC);
-  const tiles = [...Array(6)].map((_, i) => {
-    const g = new T.Group(), c = document.createElement('canvas'); c.width = 768; c.height = 256; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; scene.add(g); g.visible = false; const o = 20 - i * 3;
+  const tiles = [...Array(MAX)].map((_, i) => {
+    const g = new T.Group(), c = document.createElement('canvas'); c.width = 768; c.height = 256; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; scene.add(g); g.visible = false; const o = 30 - i * 3;
     const halo = add(haloG, new T.MeshBasicMaterial({ map: haloT, transparent: true, depthTest: false, depthWrite: false, fog: false }), g), m = crisp(candy('#ffffff', '#f7a8c9', { clear: true, depthTest: false, depthWrite: false })), slab = add(slabG, m, g), word = add(wordG, crisp(new T.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false })), g); word.position.z = .4; halo.position.z = -.5; halo.renderOrder = o; slab.renderOrder = o + 1; word.renderOrder = o + 2;
     return { g, c, t, m, halo, word, text: '', state: 'off', p: new T.Vector3(), s: 0, al: 0, a: 0, from: new T.Vector3(), side: 0, ok: true };
   });
@@ -41,27 +41,28 @@ export const makeSort = (scene, FS) => {
   const v = new T.Vector3(), b = new T.Vector3(), q = new T.Quaternion(), e = new T.Euler(), put = (o, tx, ty, z, cam) => o.position.set(tx * z, ty * z, -z).applyMatrix4(cam.matrixWorld), Z = 20, GZ = 9; let show = 0, live = false, y0 = .1, glow = 0, lean = 0;
   return {
     gates, tiles, low: 0, base: 0, // 光环下沿、判定框下沿在屏幕上的高度，-1 到 1
-    start(texts, sides, to) { live = true; glow = lean = 0; sides.forEach((t, i) => { if (names[i].text !== t) name(names[i], t); }); tiles.forEach((o, i) => { o.state = i < texts.length ? 'wait' : 'off'; o.s = o.al = o.a = o.x = 0; o.d = 9; if (texts[i]) { write(o, texts[i]); const [a, b] = TILE[to[i]]; o.m.uniforms.a.value.copy(a); o.m.uniforms.b.value.copy(b); } }); },
+    start(texts, sides, to, rush) { live = true; glow = lean = 0; sides.forEach((t, i) => { if (names[i].text !== t) name(names[i], t); }); tiles.forEach((o, i) => { o.state = i < texts.length ? 'wait' : 'off'; o.s = o.al = o.a = o.x = 0; o.d = 9; o.fast = i >= rush; o.to = to[i]; if (texts[i]) { write(o, texts[i]); const [a, b] = TILE[to[i]]; o.m.uniforms.a.value.copy(a); o.m.uniforms.b.value.copy(b); } }); },
     stop() { live = false; tiles.forEach(o => { if (o.state === 'wait') o.state = 'fade'; }); },
     clear() { live = false; show = 0; frame.visible = false; gates.forEach((g, i) => { g.g.visible = names[i].m.visible = false; }); tiles.forEach(o => { o.state = 'off'; o.g.visible = false; }); },
     send(i, side, ok, hot) { const o = tiles[i]; Object.assign(o, { state: 'fly', a: 0, side, ok, back: false, x0: o.x, y0: o.y, s0: o.s }); glow = hot; },
     miss(i) { const o = tiles[i]; o.state = 'miss'; o.a = 0; },
-    /* cur：轮到第几张；at：每张还差几秒落进框里；pull：手指把它拖出去多少，-1 到 1；beat：离上一拍多久，0 到 1；head：字牌和球之间留给题目的高度 */
-    draw(dt, now, cam, ball, { cur, at, pull, beat, head }, onHit) {
+    /* cur：轮到第几张；at：每张还差几秒落进框里；pull：手指把它拖出去多少，-1 到 1；beat：离上一拍多久，0 到 1；head：字牌和球之间留给题目的高度；tight：变密之前收一下，0 到 1。最后几张是连甩：落得快，左右错开 */
+    draw(dt, now, cam, ball, { cur, at, pull, beat, head, tight = 0 }, onHit) {
       show += ((live ? 1 : 0) - show) * (1 - Math.exp(-8 * dt)); const k0 = smooth(show); if (show < .01 && !live) { if (frame.visible) this.clear(); return; }
-      cam.updateMatrixWorld(); const tv = Math.tan(cam.fov * Math.PI / 360), th = tv * cam.aspect, wide = Math.min(1.02 * th, .68 * tv), high = wide * H / W, inv = cam.matrixWorldInverse; b.copy(ball).applyMatrix4(inv);
-      const want = Math.min(tv * (cam.aspect > 1 ? .66 : .44), Math.max(.08 * tv, (b.y + 1.3) / -b.z + head * tv + high * .72)); y0 += (want - y0) * (1 - Math.exp(-6 * dt)); const thump = Math.exp(-beat * 5), size = wide / W * Z; const rise = Math.min(high * 4.5, ((cam.aspect > 1 ? 1.05 : 1.15) * tv - y0) / .5), lots = rise > high * 4.3 ? 3 : 2; lean += (pull - lean) * (1 - Math.exp(-40 * dt)); glow = Math.max(0, glow - dt * 3);
-      frame.visible = true; put(frame, 0, y0, Z, cam); frame.quaternion.copy(cam.quaternion); frame.scale.setScalar(size * k0 * (1 + thump * .035 + glow * .06)); hoopM.opacity = k0 * (.55 + thump * .45); hoopM.color.set(glow > .05 ? '#ff7a00' : '#ff9a2e'); echo.scale.setScalar(1 + (1 - glow) * .5); echoM.opacity = glow * .9;
+      cam.updateMatrixWorld(); const tv = Math.tan(cam.fov * Math.PI / 360), th = tv * cam.aspect, wide = Math.min(1.02 * th, (cam.aspect > 1 ? .58 : .68) * tv), high = wide * H / W, inv = cam.matrixWorldInverse; b.copy(ball).applyMatrix4(inv);
+      const want = Math.min(tv * (cam.aspect > 1 ? .5 : .44), Math.max(.08 * tv, (b.y + 1.3) / -b.z + head * tv + high * .72)); y0 += (want - y0) * (1 - Math.exp(-6 * dt)); const thump = Math.exp(-beat * 5), size = wide / W * Z; lean += (pull - lean) * (1 - Math.exp(-40 * dt)); glow = Math.max(0, glow - dt * 3);
+      frame.visible = true; put(frame, 0, y0, Z, cam); frame.quaternion.copy(cam.quaternion); frame.scale.setScalar(size * k0 * (1 + thump * .035 + glow * .06 - tight * .1)); hoopM.opacity = k0 * (.55 + thump * .45); hoopM.color.set(glow > .05 ? '#ff7a00' : '#ff9a2e'); echo.scale.setScalar(1 + (1 - glow) * .5); echoM.opacity = glow * .9;
       const rt = wide * .225, gx = Math.min(th - rt * 1.03, wide / 2 + rt * 1.18), gs = rt * GZ / 2.5; const seen = ty => v.set(0, ty * Z, -Z).applyMatrix4(cam.projectionMatrix).y; this.base = seen(y0 - high * .74); this.low = seen(y0 - rt);
       gates.forEach((g, i) => {
         g.pop = Math.max(0, g.pop - dt * 3.4); g.bad = Math.max(0, g.bad - dt * 2.4); const sd = i ? 1 : -1, near = Math.max(0, lean * sd), s = k0 * (1 + Math.sin(g.pop * Math.PI) * .34 + thump * .04 + near * .22); g.g.visible = true; put(g.g, sd * (gx + (1 - k0) * .3), y0, GZ, cam); g.g.quaternion.copy(cam.quaternion).multiply(q.setFromEuler(e.set(0, sd * -.38, 0))); g.g.scale.setScalar(Math.max(.001, gs * s)); if (g.bad) g.g.rotateZ(Math.sin(g.bad * 40) * .12 * g.bad);
         g.s.uniforms.t.value = now * .001 * -sd * (1 + near); g.s.uniforms.hot.value = Math.max(g.pop, near * .35); g.m.uniforms.hc.value.set(g.bad ? '#5a2fc0' : '#ffd36a'); g.m.uniforms.hot.value = g.bad || Math.max(g.pop * .7, near * .55); g.thin.rotation.z = now * .0012 * -sd;
         const n = names[i].m; n.visible = true; n.material.opacity = k0; put(n, sd * gx, y0, GZ - 1, cam); n.quaternion.copy(cam.quaternion); n.scale.setScalar(Math.max(.001, rt * .9 * (GZ - 1) * s));
       });
+      let next = Math.max(0, cur); while (next < at.length - 1 && at[next] <= 0) next++; const gap = next ? at[next] - at[next - 1] : 9, fall = Math.min(DROP, gap > 0 ? gap : 9), wait = at[next] === undefined ? 0 : 1 - Math.max(0, 1 - Math.max(0, at[next]) / fall) ** (fall < DROP ? 1 + fall * .6 : 1.6); // 最前面那张还差几格进框
       tiles.forEach((o, i) => {
         if (o.state === 'off') { o.g.visible = false; return; } let spin = 0, want = 1, z = Z;
-        if (o.state === 'wait') { // 一串字牌往下落：越近越大，到点正好落进框里
-          const j = i - cur, d = Math.max(-.3, at[i] ?? 9), k = d > 0 ? 1 / (1 + d * .3) : 1 - d * .12, ty = y0 + (d > 0 ? (1 - k) * rise : d * high * .5); o.d = d; const go = 1 - Math.exp(-(o.al < .05 ? 60 : 24) * dt), tx = j === 0 ? lean * wide * .62 : 0; o.x += (tx - o.x) * (j === 0 ? 1 : go); o.y = o.s ? o.y + (ty - o.y) * go : ty; o.s += (k - o.s) * go; want = j === 0 ? 1 : j < lots ? .92 - j * .2 : 0; spin = -o.x / wide * .5; o.m.uniforms.hot.value = Math.min(.42, Math.abs(o.x / wide) * .7); o.m.uniforms.hc.value.set(o.x < 0 ? '#ff6fa6' : '#9672f0');
+        if (o.state === 'wait') { // 后面的字牌停在上方排队，看得清写的什么；轮到的那张先慢后快落下来，到点正好进框。挨得近的几张一张推一张
+          const j = i - cur, d = at[i] ?? 9, n = i < next ? 0 : wait + i - next, k = 1 / (1 + n * .09), ty = y0 + (d > 0 || i >= next ? high * 1.24 * n * (1 - n * .04) : Math.max(-.3, d) * high * .5), top = tv * (cam.aspect > 1 ? 1 : .84); const go = 1 - Math.exp(-(o.al < .05 ? 60 : o.fast ? 45 : 22) * dt), tx = (j === 0 ? lean * wide * .62 : 0) + (o.fast ? (o.to ? 1 : -1) * wide * .13 * smooth(n) : 0); o.x += (tx - o.x) * (j === 0 ? 1 : go); o.y = o.s ? o.y + (ty - o.y) * go : ty + high * .8; o.s += (k - o.s) * go; want = ty > top || n > 4.3 ? 0 : 1 - n * .06; spin = -o.x / wide * .5; o.m.uniforms.hot.value = Math.min(.42, Math.abs(o.x / wide) * .7); o.m.uniforms.hc.value.set(o.x < 0 ? '#ff6fa6' : '#9672f0');
         } else if (o.state === 'fly') { // 甩进光环；放错了会被弹出来，飞去该去的那一边
           o.a += dt; const T1 = .15, T2 = .4, first = o.a < T1, side = first || o.ok ? o.side : 1 - o.side, k = first ? o.a / T1 : (o.a - T1) / T2, gate = gates[side];
           if (o.ok && !first || k >= 1) { o.state = 'off'; o.g.visible = false; gate.pop = 1; onHit?.(gate.g.position, side, o.ok ? 'in' : 'back'); return; }

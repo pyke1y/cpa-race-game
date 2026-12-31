@@ -6,7 +6,7 @@ import { makeZoo, ZOO } from './sky.js';
 import { rng, mix } from './rand.js';
 import { crisp } from './kit.js';
 import { makeMusic } from './music.js';
-import { setlist, tune, pitchAt } from './songs.js';
+import { setlist, tune, pitchAt, climb } from './songs.js';
 import { LOOKS, TINTS, RB, lookAt, makeModel, makeHalo, roll } from './balls.js';
 import { makeSort, splitMat } from './sort.js';
 import { makeTable, HIGH } from './table.js';
@@ -19,8 +19,9 @@ const WARP = .13, READ0 = 5, READ1 = .08, ROOM = 130; // 慢镜头：时间放�
 const EASE = { air: .7, door1: .6, door: .74, sort: .82 }; // 空中、连环门第一道、后面几道：没点之前全场放慢到几成，点了就恢复全速
 const FLY = 4.7;                           // 空中：不选的话，飞几秒落地
 const DOOR1 = 3, DOOR = 2.3, REST = 110;   // 连环门：第一道、后面每道隔几秒；两次慢镜头之间至少冲多少米
-const BEAT = 60 / 123, CARDS = [6, 5, 4, 4, 3, 3], OOPS = 2; // 左右分拣：一拍多少秒（每分钟 123 拍），每张字牌隔几拍落下，越往后越密；错几张就停
+const BEAT = 60 / 123, SLOWS = 3, RUSH = [[0, 1, 2, 2.5, 3], [0, 1, 1.5, 2.5, 3], [0, 1.5, 2, 3, 3.5]], OOPS = 2; // 左右分拣：一拍多少秒（每分钟 123 拍）；前三张每小节一张，错两张就停；后面是连甩，从小节头算起在第几拍落下，三种挑一种
 const ON = .13, NEAR = .3, LATE = .3; // 离落点多近算踩准、算不错；过了落点多久算漏掉
+const FAST0 = 14, FAST = 26; // 十六分星星串：第几拍以后才有，两串之间至少隔几拍
 const SWIPE = 44;           // 划多远就甩出去，划得快一半就够
 const OPEN = 100, OPEN_AIR = .3; // 开局先冲多少米再出第一题；有几成的局不出连环门，一路冲到第一处断崖，在空中答
 const HOP = 16;             // 弹珠进洞：离圆台多少米起跳
@@ -344,13 +345,13 @@ const sl = Array.from({ length: SL }, () => { const a = Math.random() * 6.283, r
 { const c = ['#ff86b8', '#b58cf8', '#ffb95e', '#7fd0f7', '#ff9fd0'].map(k => new T.Color(k)); sl.forEach((_, i) => streak.setColorAt(i, c[i % 5])); }
 const mat4 = new T.Matrix4();
 const fx = makeFx(scene);
-let boost = 0, punch = 0;
+let boost = 0, punch = 0, tight = 0;
 const kick = (k, waves = 0) => { punch = Math.max(punch, k); for (let i = 0; i < waves; i++) fx.ring(me.g.position, 8 + i * 4, .55 + i * .12, i * .07); if (waves) fx.burst(me.g.position, 26 + waves * 10, { power: 13, vz: -34, kind: -1, size: .9, g: 4 }); };
 
 // 星星、挣脱用的光环、天上的动物
 const starShape = new T.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? .42 : .86; i ? starShape.lineTo(Math.cos(a) * q, -Math.sin(a) * q) : starShape.moveTo(Math.cos(a) * q, -Math.sin(a) * q); }
 const starGeo = new T.ExtrudeGeometry(starShape, { depth: .2, bevelEnabled: true, bevelSize: .12, bevelThickness: .12, bevelSegments: 2 });
-const starMesh = new T.InstancedMesh(starGeo, new T.MeshPhongMaterial({ color: '#ffffff', emissive: '#8a4a18', shininess: 90 }), 40), C_FULL = new T.Color('#ffc35a'), C_HALF = new T.Color('#ff86bb'); starMesh.frustumCulled = false; scene.add(starMesh);
+const starMesh = new T.InstancedMesh(starGeo, new T.MeshPhongMaterial({ color: '#ffffff', emissive: '#8a4a18', shininess: 90 }), 60), C_FULL = new T.Color('#ffc35a'), C_HALF = new T.Color('#ff86bb'), C_FAST = new T.Color('#b98cff'); starMesh.frustumCulled = false; scene.add(starMesh);
 const bead = new T.InstancedMesh(new T.SphereGeometry(.22, 10, 8), new T.MeshBasicMaterial({ color: '#ffa63f', transparent: true, opacity: .85 }), 160); bead.frustumCulled = false; bead.visible = false; scene.add(bead); // 连着星星的小珠子
 // 节拍圈：贴着球的判定带不动，外圈匀速缩进来。圈离判定线多远，就是离拍点多久，画面和判定用同一个数
 const BJ = 1.95, BV = 2.5, BR = 5.6, beatU = { near: { value: 9 }, next: { value: 9 }, flash: { value: 9 }, grade: { value: 0 }, show: { value: 0 } };
@@ -412,7 +413,7 @@ const COUNT = slow => slow ? BEAT / .7 : BEAT * 2; // 倒数一下隔多久
 const startRace = () => {
   wakeAudio(); const D = rival; let seed = D ? D.seed : 0; if (!D) for (let i = 0; i < 99; i++) { seed = Math.random() * 2 ** 32 >>> 0; if (!setlist(seed).some(n => save.songs?.includes(n))) break; } save.songs = setlist(seed); persist(); /* 和上一局不放同样的曲子 */ const slow = D ? D.slow : save.slow;
   save.games++; let stock = {}, had = [], best = save.best[bestKey()]; if (D) { stock = sameStock(D); had = Object.values(stock).flat(); } else for (const [k, n] of [['hole', 1], ['slow', 6], ['chain', 3], ['sort', 3], ['air', 4]]) had.push(...stock[k] = pickQuestions(k, n, had));
-  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, toastB: 0, songs: setlist(seed), flow: 0, glow: 0, aimed: false, aimB: 0, soft: false, lat: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
+  G = { duel: D, seed, sub: subNow(), stock: Object.fromEntries(Object.entries(stock).map(([k, a]) => [k, [...a]])), had, kind: '', q: null, next: null, askS: 1e9, doors: null, di: 0, warp: 1, slowT: 0, real: 0, time: 0, rec: [], count: 3 * COUNT(slow), log: [], k: slow ? .7 : 1, p: newRacer({}), ai: RIVALS.map((r, i) => newRacer({ ...r, rand: rng(seed, 'rival', i) })), ghost: D ? ghostPath(D) : best?.path || null, rank: 1, slip: false, longs: seed & 1, sort: null, tb: null, holed: false, spots: [], spot: undefined, steer: null, steered: false, mt: 0, beatN: 0, bt: BEAT / (slow ? .7 : 1), nextB: 2, runB: 0, lockB: null, lockS: 0, rate: 1, tune: 0, toastB: 0, fast: null, fastB: FAST0, fastN: 0, songs: setlist(seed), flow: 0, glow: 0, aimed: false, aimB: 0, soft: false, lat: 0, path: [],  gap: 0, lead: 0, leadAt: 0 };
   G.ai.forEach((r, i) => { plan(r); r.lane = i % 3; r.x = LANE[r.lane]; r.s = 4 + i * 3.2; });
   ['home', 'over', 'pause'].forEach(i => $(i).hidden = true); $('hud').hidden = false; $('hud').classList.remove('last'); $('score').textContent = '0'; $('feed').className = ''; dressGhost(D); dressRivals(D); $('dots').innerHTML = rivalBalls.map(b => `<i style="--c0:${b.color}"></i>`).join('') + (D ? `<i class="foe" style="--c0:${ghostBall.color}"></i>` : '') + `<i class="me" style="--c0:${TINTS[tintFor(save.skin)][1]}"></i>`; $('pal').hidden = true; $('pal').style.setProperty('--c0', ghostBall.color);
   Object.assign(G, { score: 0, shownScore: 0, think: 0, askAt: 0, gold: false, goldWait: 0, over: [0, 0, 0, 0], maxCombo: 0, energy: 0, catDone: false, foul: false, shot: 0, combo: 0, stars: [], tap: '', early: false, perfect: false, betWins: 0, zoo: shuffle(ZOO.map(z => z[0])), zooS: 330 + Math.random() * 120, gateS: 1e9, up: false, hue: 0, arch: 0 }); zoo.hide(); wear = null; boost = punch = heat = 0;
@@ -423,11 +424,11 @@ const startRace = () => {
 /* 一题了结之后去哪：前面够长就上连环门或左右分拣，快到圆台就跳上去，快到长断崖就冲过去在空中答，其余进慢镜头。慢镜头不连着来 */
 const doorSpots = (s, n, v) => Array.from({ length: n }, (_, i) => s = clearSpot(s + (i ? DOOR : DOOR1) * v, ['gap', 'loop', 'leap'])); // 几道门各立在哪
 const nextUp = () => {
-  const p = G.p, leap = tr.leaps.find(g => p.s < g[0] + 40), spot = G.holed ? undefined : G.spots.find(k => p.s < k - HOP + 3), hole = spot !== undefined && (!leap || spot < leap[0]), to = hole ? spot - HOP : leap ? leap[0] : FIN, v = (p.base + 4) * G.k, room = to - 30 - p.s, go = p.s + (G.kind === 'slow' ? REST : (RUN - 2 + (G.toastB ? 3 : 0)) * G.bt * top(p) * G.k * .95); // go：最早从哪里开始出下一题，前面留给冲刺
+  const p = G.p, leap = tr.leaps.find(g => p.s < g[0] + 40), spot = G.holed ? undefined : G.spots.find(k => p.s < k - HOP + 3), hole = spot !== undefined && (!leap || spot < leap[0]), to = hole ? spot - HOP : leap ? leap[0] : FIN, v = (p.base + 4) * G.k, room = to - 30 - p.s, tail = G.fast ? G.fast[0] + G.fast[1] - G.mt / G.bt : 0, go = p.s + Math.max(tail > 0 ? (tail + .4) * G.bt * top(p) * G.k * 1.3 : 0, G.kind === 'slow' ? REST : (RUN - 2 + (G.toastB ? 3 : 0)) * G.bt * top(p) * G.k * .95); // go：最早从哪里开始出下一题，前面留给冲刺；正排着十六分星星串，就等它走完
   if (!G.kind) { // 第一题不进慢镜头：先冲一段，接三道门，摆不下就两道；有时一路冲进第一处断崖
     const from = p.s + OPEN, n = [3, 2].find(n => doorSpots(from, n, v).at(-1) < to - 12); if (!leap || n && (G.k < 1 || rng(G.seed, 'open')() >= OPEN_AIR)) { G.longs = 1; G.first = n || 3; return ['chain', from]; } return ['air', leap[0] + 3];
   }
-  if (G.kind !== 'chain' && G.kind !== 'sort') { const need = { chain: (DOOR1 + 3 * DOOR) * v * 1.15, sort: CARDS.reduce((a, b) => a + b) * BEAT * EASE.sort * v * 1.25 }, two = G.longs % 2 ? ['chain', 'sort'] : ['sort', 'chain'], flip = tr.feats.find(f => ['loop', 'cork'].includes(f.k) && f.a < p.s + 110 && f.b > p.s - 4), from = { chain: go, sort: Math.max(go, flip ? flip.b + 5 : 0) }, k = two.find(k => from[k] - p.s + need[k] < room); if (k) return [k, from[k]]; } // 分拣等翻完圈再开始
+  if (G.kind !== 'chain' && G.kind !== 'sort') { const need = { chain: (DOOR1 + 3 * DOOR) * v * 1.15, sort: 24 * BEAT * EASE.sort * v * 1.25 }, two = G.longs % 2 ? ['chain', 'sort'] : ['sort', 'chain'], flip = tr.feats.find(f => ['loop', 'cork'].includes(f.k) && f.a < p.s + 110 && f.b > p.s - 4), from = { chain: go, sort: Math.max(go, flip ? flip.b + 5 : 0) }, k = two.find(k => from[k] - p.s + need[k] < room); if (k) return [k, from[k]]; } // 分拣等翻完圈再开始
   let s = go; for (let f; (f = tr.feats.find(f => ['gap', 'loop', 'cork', 'leap'].includes(f.k) && f.a - 4 < s + ROOM + 16 && f.b > s));) s = f.b + 1;
   return s + ROOM + 40 < to ? ['slow', s] : hole ? ['hole', to] : leap ? ['air', leap[0] + 3] : [null, 1e9];
 };
@@ -469,29 +470,37 @@ const ask = kind => {
 };
 /* ---------- 左右分拣 ---------- */
 const startSort = q => {
-  const p = G.p, [a, b] = [0, 1].map(t => q.cards.filter(c => c.to === t)), r = rng(G.seed, 'sort', q.id), n = clamp(2 + (r() * 3 | 0), 6 - b.length, a.length), cards = mix([...a.slice(0, n), ...b.slice(0, 6 - n)], r); // 六张，每边至少两张
-  const beat = BEAT / G.k; let t = 0; G.sort = { cards, gas: 0, i: 0, beat, t: G.mt % beat, endB: 0, at: cards.map((_, i) => t += CARDS[i] * beat), end: 0, marks: [], hits: [], pull: 0, id: null, touched: false }; p.lane = 1; sorter.start(cards.map(c => c.t), q.sides, cards.map(c => c.to));
-  $('run').innerHTML = '<i></i>'.repeat(6); marks(); sfx.slow();
+  const p = G.p, [a, b] = [0, 1].map(t => q.cards.filter(c => c.to === t)), r = rng(G.seed, 'sort', q.id), n = Math.min(SLOWS + 5, q.cards.length), beats = RUSH[r() * RUSH.length | 0].slice(0, n - SLOWS); let to; // 三张慢的，五张连甩
+  for (let i = 0; i < 60; i++) { to = []; for (let k = 0; k < n; k++) to.push(k > SLOWS && beats[k - SLOWS] - beats[k - SLOWS - 1] < 1 ? 1 - to[k - 1] : r() < .5 ? 0 : 1); const m = to.filter(t => !t).length; if (m > 2 && m <= a.length && n - m > 2 && n - m <= b.length) break; to = null; } // 只隔半拍的两张一定一左一右，手才甩得过来
+  to ||= Array.from({ length: n }, (_, i) => i % 2); const pile = [mix(a, r), mix(b, r)], cards = to.map(t => pile[t].pop() || pile[1 - t].pop());
+  const beat = BEAT / G.k, b0 = Math.floor(G.mt / beat), R = Math.ceil((b0 + 5) / 4) * 4 + SLOWS * 4 - b0, at = cards.map((_, i) => (i < SLOWS ? R - (SLOWS - i) * 4 : R + beats[i - SLOWS]) * beat); // 连甩从小节头开始
+  G.sort = { cards, gas: 0, i: 0, beat, t: G.mt % beat, endB: 0, at, gap: at.map((x, i) => x - (at[i - 1] ?? 0)), end: 0, marks: [], hits: [], pull: 0, id: null, touched: false, lost: -9 }; p.lane = 1; sorter.start(cards.map(c => c.t), q.sides, cards.map(c => c.to), SLOWS); G.fastB = Math.max(G.fastB, b0 + R + 16);
+  $('run').innerHTML = '<i></i>'.repeat(n); marks(); sfx.slow();
 };
 const marks = () => { const z = G.sort; [...$('run').children].forEach((e, i) => { e.className = i < z.marks.length ? z.marks[i] ? z.hits[i] === 2 ? 'ok top' : 'ok' : 'no' : i === z.i ? 'now' : ''; }); };
 const drag = k => { const z = G.sort; z.pull = k; z.touched ||= k !== 0; };
 const sorting = () => mode === 'race' && G?.sort && G.kind === 'sort' && G.p.phase === 'run' && !G.p.free && !G.sort.end && G.count <= 0 ? G.sort : null;
+const cueAt = b => { // 第 b 拍要不要空一下（rest）、滚起来（roll）：连甩和十六分星星串都用
+  const z = G.kind === 'sort' && !G.p.free && G.p.phase === 'run' && G.sort && !G.sort.end ? G.sort : null, list = z ? [[Math.round((G.mt + z.at[SLOWS] - z.t) / G.bt), 4]] : G.fast ? [G.fast] : []; for (const [from, n] of list) { if (b === from - 1) return 'rest'; if (b >= from && b < from + n) return 'roll'; }
+};
 const near = off => clamp(1 - (off - .05) / .5, 0, 1) ** 1.3; // 离落点差 off 秒，换来多少冲劲：正中是 1，越偏越少，差半秒多就没有
 const sendSide = side => { // 把眼前这张字牌甩进左边或右边的光环。越贴着落点甩，评价越高，冲得也越猛
-  const p = G.p, z = sorting(); if (!z) return; const c = z.cards[z.i], ok = c.to === side, off = Math.abs(z.at[z.i] - z.t), hit = off < ON ? 2 : off < NEAR ? 1 : 0; z.marks.push(ok); z.hits.push(ok ? hit : -1); sorter.send(z.i, side, ok, ok ? .5 + hit * .25 : 0); p.vx += side ? 44 : -44;
+  const p = G.p, z = sorting(); if (!z) return; const fast = z.i >= SLOWS; if (fast && z.cards[z.i].to !== side) { if (z.t - z.lost < .16 || z.at[z.i] - z.t > .16) return; if (z.t > z.at[z.i] + .03 && z.cards[z.i + 1]?.to === side) { lose(z); if (!sorting()) return; } } // 连甩时慢了半步，算在该算的那张上，不连累下一张；手指回位带出来的反向小动作不理会
+  const i = z.i, c = z.cards[i], ok = c.to === side, off = Math.abs(z.at[i] - z.t) * (fast ? 1.6 : 1), hit = off < ON ? 2 : off < NEAR ? 1 : 0; z.marks.push(ok); z.hits.push(ok ? hit : -1); sorter.send(i, side, ok, ok ? .5 + hit * .25 : 0); p.vx += side ? 44 : -44;
   z.touched = true; buzz(ok ? hit === 2 ? [12, 20, 22] : 14 : [30, 40, 30]);
-  if (ok) { const n = z.marks.filter(Boolean).length; sfx.swish(n - 1); if (hit === 2) sfx.snare(); const q = near(off); z.gas = Math.max(z.gas, q); if (q > 0) { p.burst = Math.max(p.burst, q * .8); punch = Math.max(punch, q * .6); } if (hit === 2) kick(.6, 2); score(20 + n * 10 + hit * 20); grade(hit, side); if (hit === 2) gain(1); } else { z.gas = 0; sfx.thud(); grade(-1, side); } nextCard(ok);
+  if (ok) { const n = z.marks.filter(Boolean).length; if (fast) { const t = Math.max(G.mt, G.mt + z.at[i] - z.t); music.star(t, pitchAt(G.songs, t / G.bt) + (hit ? 12 : 0) * (i % 2), hit > 0); } else sfx.swish(n - 1); if (hit === 2) sfx.snare(); const q = near(off); z.gas = Math.max(z.gas, q); if (q > 0) { p.burst = Math.max(p.burst, q * .8); punch = Math.max(punch, q * .6); } if (hit === 2) kick(.6, fast ? 1 : 2); score(20 + n * 10 + hit * 20); grade(hit, side); if (hit === 2) gain(1); } else { z.gas = 0; sfx.thud(); grade(-1, side); } nextCard(ok);
 };
 const grade = (hit, side) => { const e = $('beat'); e.style.left = `${side === undefined ? 50 : side ? 82 : 18}%`; e.style.top = `calc(${(1 - sorter.low) * 50}% + 150px)`; e.textContent = hit < 0 ? side === undefined ? '漏了' : '错了' : ['好', '漂亮', '完美'][hit]; e.className = ''; void e.offsetWidth; e.className = hit < 0 ? 'miss' : hit === 2 ? 'perf' : 'good'; }; // 评价从甩进去的那一边冒出来
+const lose = z => { z.marks.push(false); z.hits.push(-1); z.gas = 0; z.lost = z.t; sorter.miss(z.i); grade(-1); if (z.i < SLOWS) { sfx.thud(); buzz(40); } nextCard(false); };
 const nextCard = ok => {
-  const z = G.sort; z.i++; if (z.marks.filter(m => !m).length >= OOPS) { z.end = .7; z.ok = false; } else if (z.i >= z.cards.length) { z.end = ok ? .35 : .7; z.ok = true; }
-  else { const far = z.at[z.i] - z.t - CARDS[z.i] * z.beat, cut = Math.floor(far / z.beat + .02) * z.beat; if (cut > 0) for (let i = z.i; i < z.at.length; i++) z.at[i] -= cut; } // 手快的人，后面整拍往前挪，不用干等
+  const z = G.sort; z.i++; if (z.marks.slice(0, SLOWS).filter(m => !m).length >= OOPS) { z.end = .7; z.ok = false; } else if (z.i >= z.cards.length) { z.end = .35; z.ok = true; if (z.marks.slice(SLOWS).every(Boolean)) kick(1, 3); }
+  else { const bar = z.beat * 4, far = z.at[z.i] - z.t - z.gap[z.i], cut = z.i > SLOWS ? 0 : Math.floor(far / bar + .02) * bar; if (cut > 0) for (let i = z.i; i < z.at.length; i++) z.at[i] -= cut; } // 手快的人，后面整小节往前挪，不用干等
   if (z.end) { sorter.stop(); z.id = null; z.endB = Math.ceil((G.mt + z.end * .7) / G.bt); } drag(0); marks();
 };
 const stepSort = dt => {
   const z = G.sort, p = G.p; if (!z || p.phase !== 'run') return; if (z.end) { if (G.mt / G.bt >= z.endB) { z.end = 0; settle(z.ok); } return; }
   z.t += dt; z.gas *= Math.exp(-.8 * dt); // 冲一下，慢慢回落，下一张再冲
-  if (z.t > z.at[z.i] + LATE) { z.marks.push(false); z.hits.push(-1); z.gas = 0; sorter.miss(z.i); grade(-1); sfx.thud(); buzz(40); nextCard(false); }
+  if (z.t > z.at[z.i] + Math.min(LATE, (z.gap[z.i + 1] ?? 9) * .55)) lose(z);
 };
 /* 滑动：按在哪都行，字牌跟着手指走。划够了当场甩出去，手不用抬，接着划下一张 */
 const slide = {
@@ -566,9 +575,18 @@ const bet = () => { // 加注：答对立刻起飞，答错被裹得更久
 const sprinting = () => mode === 'race' && G && G.count <= 0 && !G.tb && !G.p.done && (G.p.phase === 'ok' || G.p.phase === 'run' && G.p.free); // 没有题的时候
 const aiming = () => mode === 'race' && G && G.count <= 0 && !G.tb && G.p.phase === 'run' && !G.p.free && !G.p.done && G.kind !== 'sort' && G.kind !== 'hole'; // 看着题、还能左右挪的时候
 const gliding = () => sprinting() || aiming() || mode === 'race' && G?.p.phase === 'tube' && !G.p.done; // 球能跟着手指左右走的时候
+const place1 = ({ b, n, high }) => { let last = G.stars.at(-1); if (!last || last.b < b - 4) last = null; let lane = last ? last.lane : G.p.lane; if (last && b - last.b >= .75) lane = clamp(lane + Math.sign(n - last.n), 0, 2); G.stars.push({ lane, x: LANE[lane], b, n, s: null, high: !!high, half: b % 1 > 0, bar: G.tune, k: 0, off: false, got: false, miss: false }); };
 const compose = (from, beats) => { // 从第 from 拍起，把曲子这一小节剩下的旋律摆成星星，返回写到第几拍。音往上走就往右排，往下走往左排；半拍的留在原道，来得及换。beats：被裹住时只摆这几拍
-  G.tune++; const end = (Math.floor(from / 4) + 1) * 4, notes = beats ? beats.map(d => ({ b: from + d, n: pitchAt(G.songs, from + d) })) : tune(G.songs, from, end); let last = G.stars.at(-1); if (!last || last.b < from - 3) last = null; let lane = last ? last.lane : G.p.lane;
-  for (const { b, n, high } of notes) { if (last && b - last.b >= 1) lane = clamp(lane + Math.sign(n - last.n), 0, 2); G.stars.push(last = { lane, b, n, s: null, high: !!high, half: b % 1 > 0, bar: G.tune, k: 0, off: false, got: false, miss: false }); } return end;
+  G.tune++; const end = (Math.floor(from / 4) + 1) * 4, notes = beats ? beats.map(d => ({ b: from + d, n: pitchAt(G.songs, from + d) })) : tune(G.songs, from, end);
+  notes.forEach(place1); return end;
+};
+const flurry = (from, end) => { // 隔一阵来一串十六分的小星星，排成斜线或 S 形，手指一滑全接到，旋律跟着滚到下一小节的头一个音。前面空一拍。摆得下就返回写到第几拍
+  if (from < G.fastB) return; const bar = (Math.floor(from / 4) + 1) * 4, r = rng(G.seed, 'fast', G.fastN), len = bar - from >= 3 && r() < .6 ? 2 : 1, b = bar - len; if (bar > end || b - 1 < from) return;
+  const p = G.p; if (p.phase === 'ok') { const stop = Math.min(FIN, tr.leaps.find(g => p.s < g[0] + 40)?.[0] ?? 1e9, G.holed ? 1e9 : (G.spots.find(k => p.s < k - HOP + 3) ?? 1e9) - HOP); if (stop - p.s < (bar - G.mt / G.bt) * G.bt * G.k * top(p) * 1.6 + 20) return; } else if (G.lockS !== (G.next ? G.askS : FIN)) return; // 断崖、圆台就在前面，或者还不知道下一题几时来，就先不排，免得排到一半被题目截断
+  if (from < b - 1) for (const t of tune(G.songs, from, b - 1)) place1(t);
+  const lane = G.stars.at(-1)?.b > from - 3 ? G.stars.at(-1).lane : G.p.lane, W = LANE[2], n = len * 4, side = lane === 1 ? r() < .5 ? -1 : 1 : 1 - lane, xs = Array.from({ length: n }, (_, i) => lane === 1 ? side * W * Math.sin(i / (n - 1) * Math.PI * len / 2) : -side * W * Math.cos(i / (n - 1) * Math.PI * len)); // 从眼下这条道出发
+  const ways = xs.map((x, i) => Math.sign((xs[i + 1] ?? x * 2 - xs[i - 1]) - x) || 1), ns = climb(G.songs, bar, ways), id = ++G.tune, to = xs.at(-1) < -W / 2 ? 0 : xs.at(-1) > W / 2 ? 2 : 1; xs.forEach((x, i) => G.stars.push({ lane: to, x, b: b + i / 4, n: ns[i], s: null, high: false, half: false, fast: true, bar: id, k: 0, off: false, got: false, miss: false }));
+  G.fast = [b, len]; G.fastN++; G.fastB = bar + FAST + (r() * 16 | 0); return bar;
 };
 const ahead = (reach, far) => { // 照眼下的势头往前推：每 .05 秒在哪。到了 far 就停，返回还要几秒
   const p = G.p, P = G.path, h = .05; let { s, v, burst, bk, skip } = p, w = 0; P.length = 0; P.push(s);
@@ -583,18 +601,18 @@ const lock = want => { // 让下一件要紧的事正好落在拍上：全场跟
 };
 const stepStars = dt => {
   const p = G.p, now = G.mt / G.bt, run = sprinting(), tube = p.phase === 'tube', end = tube ? p.outB : !run ? now : p.phase === 'ok' ? G.runB : G.lockB ?? 1e9;
-  if (run) while (G.nextB < now + LOOK && G.nextB < end) G.nextB = compose(G.nextB);
+  if (run) while (G.nextB < now + LOOK && G.nextB < end) G.nextB = flurry(G.nextB, end) || compose(G.nextB);
   for (const t of G.stars) {
     const d = (t.b - now) * G.bt; t.off = !t.got && !t.miss && (!run && !tube || t.b > end - .25); t.k += ((t.off || t.got ? 0 : 1) - t.k) * (1 - Math.exp(-(t.off ? 14 : 7) * dt)); if (t.got || t.miss) continue;
     if (d > 0 || t.s === null) { const to = along(Math.max(0, d) * G.warp * G.rate); t.s = t.s === null ? to : to + (t.s - to) * Math.exp(-(9 + .6 / Math.max(d, .01)) * dt); } // 球忽快忽慢，星星跟着挪，到那一拍正好在球面前
-    if (t.off) { if (d < 0) t.miss = true; continue; } const off = Math.abs(p.x - LANE[t.lane]); if (d <= .05 && off < 1.7 && (!t.high || height(p) > 1.4)) catchStar(t, off < .8); else if (d < -.07) { t.miss = true; G.flow = Math.max(0, G.flow - .3); }
+    if (t.off) { if (d < 0) t.miss = true; continue; } const off = Math.abs(p.x - t.x); if (d <= (t.fast ? .02 : .05) && off < (t.fast ? 2.8 : 1.7) && (!t.high || height(p) > 1.4)) catchStar(t, t.fast || off < .8); else if (d < -.07) { t.miss = true; G.flow = Math.max(0, G.flow - (t.fast ? .05 : .3)); }
   }
   G.stars = G.stars.filter(t => t.s === null || t.s > p.s - 16);
 };
 const catchStar = (t, good) => { // 接到一颗：旋律里的这个音就响了
-  const p = G.p, mates = G.stars.filter(o => o.bar === t.bar && !o.off); t.got = true; music.star(t.b * G.bt, t.n, good); buzz(good ? 12 : 7); G.flow = Math.min(1, G.flow + (good ? .12 : .05)); score((good ? 30 : 20) * (t.high ? 2 : 1)); gain(t.high ? 1 : .4, true); 
-  at(LANE[t.lane], p.s + 1.5, t.high ? 4.2 : 1.4, tmp); fx.burst(tmp, good ? 18 : 9, { power: good ? 9 : 6, vz: -p.v * .7, gold: !t.half, kind: 1, size: .75 }); if (good) fx.ring(tmp, 2.6 + G.flow * 1.6, .3); punch = Math.max(punch, good ? .1 : .04);
-  if (mates.length > 2 && mates.every(o => o.got)) { music.full(t.b * G.bt, G.bt); G.flow = 1; punch = Math.max(punch, .15); fx.ring(me.g.position, 7, .5); fx.burst(me.g.position, 34, { power: 13, vz: -24, kind: 1, gold: true, size: 1 }); score(100); buzz([10, 25, 14]); } // 一小节全接到
+  const p = G.p, mates = G.stars.filter(o => o.bar === t.bar && !o.off); t.got = true; music.star(t.b * G.bt, t.n, good); buzz(good ? 12 : 7); G.flow = Math.min(1, G.flow + (t.fast ? .06 : good ? .12 : .05)); score((good ? 30 : 20) * (t.high ? 2 : 1)); gain(t.high ? 1 : t.fast ? .15 : .4, true); if (t.fast) p.burst = Math.max(p.burst, .3); 
+  at(t.x, p.s + 1.5, t.high ? 4.2 : 1.4, tmp); fx.burst(tmp, t.fast ? 8 : good ? 18 : 9, { power: good ? 9 : 6, vz: -p.v * .7, gold: !t.half, kind: 1, size: .75 }); if (good && !t.fast) fx.ring(tmp, 2.6 + G.flow * 1.6, .3); punch = Math.max(punch, good ? .1 : .04);
+  if (t.fast) { if (mates.every(o => o.got)) { G.flow = 1; p.burst = Math.max(p.burst, 1); kick(.8, 3); score(150); buzz([10, 20, 30]); } } else if (mates.length > 2 && mates.every(o => o.got)) { music.full(t.b * G.bt, G.bt); G.flow = 1; punch = Math.max(punch, .15); fx.ring(me.g.position, 7, .5); fx.burst(me.g.position, 34, { power: 13, vz: -24, kind: 1, gold: true, size: 1 }); score(100); buzz([10, 25, 14]); } // 一小节全接到
 };
 const meter = () => { const full = G.energy >= FULL, box = $('pips'); if (!box.children.length) box.innerHTML = '<i></i>'.repeat(FULL); [...box.children].forEach((b, i) => { b.className = i + 1 <= G.energy ? 'on' : i < G.energy ? 'half' : ''; }); $('hud').classList.toggle('full', full); };
 const gain = (n, mute) => { if (G.energy >= FULL) return; G.energy = Math.min(FULL, G.energy + n); if (!mute) { sfx.star(G.energy); buzz(8); } meter(); if (G.energy >= FULL) { sfx.full(); } };
@@ -722,7 +740,7 @@ const step = dt => {
     G.count -= dt; if (G.count <= 0) { G.mt = 0; sfx.go(); showQuestion(); if (G.perfect) { G.p.v = VMAX; G.p.burst = 1; kick(1, 3); shout('完美起跑'); sfx.dash(); } } return;
   }
   { const p = G.p, m = G.tb ? 'hole' : p.phase === 'tube' ? 'tube' : p.phase !== 'run' || p.free ? 'run' : G.kind === 'slow' && p.sel !== null || G.kind === 'air' && p.sel !== null ? 'run' : G.kind; // 看题时只剩心跳和长音，一选定鼓就回来；连对越多，乐器叠得越厚
-    G.mt += dt; music.step(G.mt, G.bt, m, Math.min(3, (G.combo >> 1) + (G.flow > .7 ? 1 : 0) + (p.free && !G.next ? 2 : 0)), b => p.rings.includes(b)); if (p.phase === 'tube') beatClock(p); }
+    G.mt += dt; music.step(G.mt, G.bt, m, Math.min(3, (G.combo >> 1) + (G.flow > .7 ? 1 : 0) + (p.free && !G.next ? 2 : 0)), b => p.rings.includes(b), cueAt); if (p.phase === 'tube') beatClock(p); }
   if (G.tb) { G.warp = 0; return stepTable(dt); } // 圆台上时间暂停，对手和计时都停着
   if (G.kind === 'sort' && !G.p.free) stepSort(dt); if (G.toastB && G.mt / G.bt > G.toastB) hideToast(); if (mode !== 'race') return;
   { // 慢镜头：全场连同计时一起变慢，看完一选就恢复；拖太久也会恢复
@@ -819,8 +837,8 @@ const draw = (dt, now) => {
   starMesh.visible = bead.visible = !!p && mode !== 'home'; if (starMesh.visible) { // 星星跟着拍子一蹦一蹦，落地就是拍点；一串小珠子连出要走的线
     const now2 = G.mt / G.bt; let i = 0, n = 0, prev = { x: p.x, b: now2, s: p.s, k: 1, got: true }; const hop = Math.sin(beatAt * Math.PI) * .55;
     for (const t of G.stars) { if (t.s === null) continue; const far = ease((p.s + 230 - t.s) / 60) * t.k, y = t.high ? 4.6 : 1.5;
-      if (far > .02 && !t.got && i < 40) { const k = (t.high ? 1.5 : t.half ? 1 : 1.25) * (1 + clamp((t.s - p.s) / 70, 0, 1.3)) * far * (1 + .26 * pulse); mat4.compose(at(LANE[t.lane], t.s, y + (t.half ? .55 - hop : hop), tmp), tr.quat(t.s, qt).multiply(qr.setFromAxisAngle(UP, now * .003 + t.b)), tan.set(k, k, k)); starMesh.setMatrixAt(i, mat4); starMesh.setColorAt(i++, t.half ? C_HALF : C_FULL); }
-      t.x = LANE[t.lane]; if (t.got || t.miss) { prev = t.b > now2 ? t : prev; continue; } if (!t.off && t.b - prev.b <= 2.2) { for (let b = Math.ceil(prev.b * 8 + .01) / 8; b < t.b - .06 && n < 160; b += 1 / 8) { const f = (b - prev.b) / (t.b - prev.b); const e = f * f * (3 - 2 * f), S = prev.s + (t.s - prev.s) * f, k = ease((p.s + 190 - S) / 60) * ease((S - p.s - 2) / 5) * Math.min(prev.k, t.k) * (1 + clamp((S - p.s) / 80, 0, 1)) * (1 + .4 * pulse), y0 = prev.high ? 4.4 : 1.1, y1 = y > 2 ? 4.4 : 1.1; if (k < .02) continue; mat4.compose(at(prev.x + (t.x - prev.x) * e, S, y0 + (y1 - y0) * f, tmp), tr.quat(S, qt), tan.set(k, k, k)); bead.setMatrixAt(n++, mat4); } } prev = t; }
+      if (far > .02 && !t.got && i < 60) { const k = (t.high ? 1.5 : t.fast ? 1 : t.half ? 1 : 1.25) * (1 + clamp((t.s - p.s) / 70, 0, 1.3)) * far * (1 + .26 * pulse); mat4.compose(at(t.x, t.s, y + (t.half ? .55 - hop : hop), tmp), tr.quat(t.s, qt).multiply(qr.setFromAxisAngle(UP, now * .003 + t.b)), tan.set(k, k, k)); starMesh.setMatrixAt(i, mat4); starMesh.setColorAt(i++, t.fast ? C_FAST : t.half ? C_HALF : C_FULL); }
+      if (t.got || t.miss) { prev = t.b > now2 ? t : prev; continue; } if (!t.off && t.b - prev.b <= 2.2) { for (let b = Math.ceil(prev.b * 8 + .01) / 8; b < t.b - .06 && n < 160; b += 1 / 8) { const f = (b - prev.b) / (t.b - prev.b); const e = f * f * (3 - 2 * f), S = prev.s + (t.s - prev.s) * f, k = ease((p.s + 190 - S) / 60) * ease((S - p.s - 2) / 5) * Math.min(prev.k, t.k) * (1 + clamp((S - p.s) / 80, 0, 1)) * (1 + .4 * pulse), y0 = prev.high ? 4.4 : 1.1, y1 = y > 2 ? 4.4 : 1.1; if (k < .02) continue; mat4.compose(at(prev.x + (t.x - prev.x) * e, S, y0 + (y1 - y0) * f, tmp), tr.quat(S, qt), tan.set(k, k, k)); bead.setMatrixAt(n++, mat4); } } prev = t; }
     starMesh.count = i; bead.count = n; starMesh.instanceMatrix.needsUpdate = bead.instanceMatrix.needsUpdate = true; if (starMesh.instanceColor) starMesh.instanceColor.needsUpdate = true;
   }
   if (p && mode !== 'pause') zoo.step(wdt * .5 + dt * .5, me.g.position, tr.flat(p.s), cam.aspect > 1); else if (!p) zoo.hide();
@@ -842,11 +860,12 @@ const draw = (dt, now) => {
     if (tableCam > 0) { const e = ease(tableCam), tv = Math.tan(cam.fov * Math.PI / 360), wide = cam.aspect > 1, D = Math.max(12.9 / (tv * cam.aspect) + 1.6, wide ? 29 : 24), y = table.g.rotation.y, tilt = wide ? 1.04 : 1.16, lean = b?.phase === 'aim' && table.pull ? table.pull.x * table.pull.k * .9 : 0; qr.copy(cam.quaternion); tmp.copy(cam.position); tan.set(lean + table.ball.x * .06, 0, wide ? -.8 : -4.6).applyAxisAngle(UP, y).add(table.g.position); cam.position.set(lean * 1.6 + Math.sin(now * .0005) * .5, Math.sin(tilt) * D, Math.cos(tilt) * D - .6).applyAxisAngle(UP, y).add(table.g.position); cam.position.x += Math.sin(now * .05) * punch * .3; cam.up.copy(UP); cam.lookAt(tan); const eye = tan.copy(cam.position); qt.copy(cam.quaternion); cam.position.lerpVectors(tmp, eye, e); cam.quaternion.slerpQuaternions(qr, qt, e); }
   }
   { const wide = cam.aspect > 1, to = shelf.on && mode === 'home' ? wide ? -21 : -3 : mode === 'home' || !p ? 0 : G.tb && G.tb.phase !== 'sink' ? wide ? 11 : 15 : sorting() ? wide ? 13 : 21 : 0; drop += (to - drop) * (1 - Math.exp(-5 * dt)); } // 要用手划的玩法，画面整体往下挪，拇指够得着
-  const zoom = p && mode !== 'home' && p.phase === 'run' && G.up && G.kind !== 'air' && !G.tb ? clamp(1 - (G.gateS + z - 16) / 60, 0, 1) * (1 - slowK) : 0, f = innerFov * (1 - zoom * .14 + slowK * -.1) * (1 - hm * .22) + (calm ? 0 : boost * 10 + punch * 8); fov += (f - fov) * (1 - Math.exp(-9 * dt)); cam.fov = fov; cam.setViewOffset(100 * cam.aspect, 100, 0, (1 - hm) * (cam.aspect > 1 ? 17 : 5 + clamp((cam.aspect - .46) * 40, 0, 4)) - drop, 100 * cam.aspect, 100); cam.updateProjectionMatrix(); // 把球往上挪一点，给题目让出地方；屏幕越矮挪得越多
+  tight += ((p && mode === 'race' && !calm ? { rest: 1, roll: .35 }[cueAt(Math.floor(G.mt / G.bt))] ?? 0 : 0) - tight) * (1 - Math.exp(-11 * dt)); // 变密之前，镜头和判定框一起收一下
+  const zoom = p && mode !== 'home' && p.phase === 'run' && G.up && G.kind !== 'air' && !G.tb ? clamp(1 - (G.gateS + z - 16) / 60, 0, 1) * (1 - slowK) : 0, f = innerFov * (1 - zoom * .14 + slowK * -.1) * (1 - hm * .22) * (1 - tight * .1) + (calm ? 0 : boost * 10 + punch * 8); fov += (f - fov) * (1 - Math.exp(-9 * dt)); cam.fov = fov; cam.setViewOffset(100 * cam.aspect, 100, 0, (1 - hm) * (cam.aspect > 1 ? 17 : 5 + clamp((cam.aspect - .46) * 40, 0, 4)) - drop, 100 * cam.aspect, 100); cam.updateProjectionMatrix(); // 把球往上挪一点，给题目让出地方；屏幕越矮挪得越多
   sky.position.copy(cam.position); beatRing.quaternion.copy(cam.quaternion);
   table.draw(dt, now, mode === 'home' ? 0 : tableK, G?.tb ? G.tb.phase : 'far', cam, G?.tb?.touched || !!G?.tb?.drag);
   const z1 = z; { const z = p && mode !== 'home' && G.kind === 'sort' && !p.free && p.phase === 'run' ? G.sort : null, U = splitM.uniforms, k = z ? 1 : 0; U.k.value += (k - U.k.value) * (1 - Math.exp(-(k ? 9 : 4) * dt)); U.t.value = now * .001; U.s0.value = -(z1); U.far.value = z ? Math.min(260, U.far.value + dt * 210) : U.k.value < .03 ? 0 : U.far.value; for (const c of chunks) c.split.visible = U.k.value > .02; // 路面一分为二
-    if (p && mode !== 'home') sorter.draw(dt, now, cam, me.g.position, G.sort ? { cur: G.sort.i, at: G.sort.at.map(a => a - G.sort.t), pull: G.sort.touched ? G.sort.pull : Math.sin(G.sort.t / G.sort.beat * Math.PI / 2) * .3 * clamp(G.sort.t - .6, 0, 1), beat: G.sort.t / G.sort.beat % 1, head: (cam.aspect > 1 ? 96 : 132) / canvas.clientHeight } : { cur: 9, at: [], pull: 0, beat: 1, head: .15 }, onSort); if (z) { const y = Math.round((1 - sorter.base) * 50 * canvas.clientHeight / 100); if (y !== cardY) $('card').style.setProperty('--y', (cardY = y) + 'px'); } } // 题目紧贴在字牌下面
+    if (p && mode !== 'home') sorter.draw(dt, now, cam, me.g.position, G.sort ? { cur: G.sort.i, at: G.sort.at.map(a => a - G.sort.t), pull: G.sort.touched ? G.sort.pull : Math.sin(G.sort.t / G.sort.beat * Math.PI / 2) * .3 * clamp(G.sort.t - .6, 0, 1), beat: G.sort.t / G.sort.beat % 1, head: (cam.aspect > 1 ? 96 : 132) / canvas.clientHeight, tight } : { cur: 9, at: [], pull: 0, beat: 1, head: .15 }, onSort); if (z) { const y = Math.round((1 - sorter.base) * 50 * canvas.clientHeight / 100); if (y !== cardY) $('card').style.setProperty('--y', (cardY = y) + 'px'); } } // 题目紧贴在字牌下面
   if (G?.tb && G.tb.phase !== 'sink') { cam.updateMatrixWorld(); table.sign(1, tmp).project(cam); const y = Math.round((1 - tmp.y) / 2 * canvas.clientHeight); if (tableCam > .4) { if (y !== cardY) $('card').style.setProperty('--y', (cardY = y) + 'px'); $('card').classList.remove('wait'); } } // 进洞题的题目坐在答案牌上面
   const so = calm ? 0 : clamp((speed - 45) / 34, 0, 1) * (.22 + boost * .4 + heat * .25); streak.material.opacity += (so - streak.material.opacity) * (1 - Math.exp(-7 * dt)); streak.visible = streak.material.opacity > .02;
   if (streak.visible) { const low = 1 - tr.tight(-z + 10) * .5; sl.forEach((a, i) => { a[2] -= speed * 1.6 * dt; if (a[2] < 0) a[2] += 90; const S = a[2] - z - 14; mat4.compose(at(camX + a[0], S, a[1] * low, tmp), tr.quat(S, qt), tan.set(1, 1, 7 + boost * 20)); streak.setMatrixAt(i, mat4); }); streak.instanceMatrix.needsUpdate = true; }
