@@ -2,7 +2,7 @@
 // 里面只有：种子、科目、快慢档、球的样子和颜色、名次、用时、分数、每道题的对错、每秒跑到哪。没有名字，也没有任何个人信息。
 import { hash } from './rand.js';
 
-const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-', B = 63, VER = 2, STEP = 2.5; // 只用字母、数字和短横线，放进网址不会被改写。STEP：路程记到几米
+const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-', B = 63, VER = 3, STEP = 2.5; // 只用字母、数字和短横线，放进网址不会被改写。STEP：路程记到几米
 const put = (n, w) => { let s = ''; for (n = Math.max(0, Math.min(B ** w - 1, Math.round(n))); w--; n = Math.floor(n / B)) s = ABC[n % B] + s; return s; };
 export const codeOf = id => hash('q1' + id) % 125000; // 题目的短编号。换过编号规则，旧战书就认不出题了
 const sum = s => put(hash(s) % (B * B), 2);
@@ -16,7 +16,7 @@ export const pack = r => {
 };
 export const unpack = (s, bank) => { // 认不出来就当没有这封战书
   if (!/^[0-9A-Za-z-]{24,400}$/.test(s) || sum(s.slice(0, -2)) !== s.slice(-2)) return null; s = s.slice(0, -2); let i = 0; const get = w => { let n = 0; while (w--) n = n * B + ABC.indexOf(s[i++]); return n; };
-  const ver = get(1); if (ver < 1 || ver > VER) return null; const r = { seed: get(6), sub: get(1) }, k = get(1); Object.assign(r, { slow: !!(k & 1), skin: k >> 1, tint: ver > 1 ? get(1) : -1, rank: get(1), time: get(3) / 10, score: get(3) * 10, hole: get(1) - 1 }); const n = get(1), ids = new Map(bank.map(q => [codeOf(q.id), q.id]));
+  const ver = get(1); if (ver !== VER) return null; /* 赛道长度变过，旧战书没法比 */ const r = { seed: get(6), sub: get(1) }, k = get(1); Object.assign(r, { slow: !!(k & 1), skin: k >> 1, tint: get(1), rank: get(1), time: get(3) / 10, score: get(3) * 10, hole: get(1) - 1 }); const n = get(1), ids = new Map(bank.map(q => [codeOf(q.id), q.id]));
   r.log = Array.from({ length: n }, () => { const v = get(3); return [ids.get(v >> 1), !!(v & 1)]; }); r.path = []; let at = 0; while (i < s.length) r.path.push(at += get(1) * STEP); // 题库里已经没有的题，编号是 undefined
   return r.path.length > 10 && r.time > 10 && r.path.every(Number.isFinite) ? r : null;
 };

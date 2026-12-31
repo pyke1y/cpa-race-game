@@ -93,5 +93,5 @@ export const makeTrack = (plan, calm, seed) => {
 // 翻滚圈的侧面机位：站在圈外，正对圆心
 const sideCam = (t, f) => { const c = new T.Vector3(), o = new T.Vector3(); let n = 0; for (let s = f.a + 12; s < f.b - 12; s += 4) { c.add(t.at(0, s, 0, o)); n++; } c.divideScalar(n); const a = t.flat(f.a + 2), eye = new T.Vector3(c.x - Math.cos(a) * f.d * 37 + Math.sin(a) * 13, c.y + 1, c.z + Math.sin(a) * f.d * 37 + Math.cos(a) * 13); return { a: f.a, b: f.b, c, eye }; };
 // 一局的安排：开场先坠一次，第 2、5、8、11 段是长断崖，其余随机；最后多接一段平路，冲线后滑行用
-export const makePlan = (calm, seed) => { const r = calm ? Array(7).fill('bend') : mix(['loop', 'cork', 'helix', 'dive', 'loop', 'cork', 'helix'], seed === undefined ? Math.random : rng(seed, 'plan')); return [calm ? 'bend' : 'gap', 'leap', r[0], r[1], 'leap', r[2], r[3], 'leap', r[4], r[5], 'leap', r[6], 'bend']; };
+export const makePlan = (calm, seed) => { const r = calm ? Array(8).fill('bend') : mix(['loop', 'cork', 'helix', 'dive', 'loop', 'cork', 'helix', 'dive'], seed === undefined ? Math.random : rng(seed, 'plan')); return [calm ? 'bend' : 'gap', 'leap', r[0], r[1], 'leap', r[2], r[3], 'leap', r[4], r[5], 'leap', r[6], r[7], 'bend']; };
 export const KINDS = Object.keys(KIND);

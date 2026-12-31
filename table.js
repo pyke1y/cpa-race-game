@@ -7,11 +7,11 @@ const BALL = 1.15, HOLE = 1.85, WALL = 9.5, PULL = 5.2; // 球、洞、台边的
 export const HIGH = 9;
 const DRAG = .55, ROUGH = 5, MAXV = 35, START = [0, 6.3];
 const HUES = [['#ff5f9a', '#ffc0da'], ['#ff9a2e', '#ffe2a0'], ['#8a5cf0', '#d9c4ff']];
-/* 三张台面：柱子挡住的洞，要借台边或柱子弹进去 */
+/* 三张台面。柱子只摆在路线之间和洞的后面，从起点到三个洞都有一条直路；偏了会被柱子弹开，也可能弹进别的洞 */
 const LAYOUTS = [
-  { holes: [[-5.1, -2.2], [0, -5.7], [5.1, -2.2]], posts: [[0, .5, 1.2], [-3.2, -6.2, .8], [3.2, -6.2, .8]] },
-  { holes: [[-5.5, -1.4], [0, -4.9], [5.5, -1.4]], posts: [[-2.95, 2.1, 1.05], [2.95, 2.1, 1.05]] },
-  { holes: [[-5.1, -3], [0, -6], [5.1, -3]], posts: [], orbit: { x: 0, z: -.7, r: 2.7, n: 2, w: .95, size: .95 } }, // 两根柱子绕着转，要等时机
+  { holes: [[-5.1, -2.2], [0, -5.7], [5.1, -2.2]], posts: [[-2.55, -3.9, .85], [2.55, -3.9, .85]] },
+  { holes: [[-5.5, -1.4], [0, -4.4], [5.5, -1.4]], posts: [[-3.5, -5.6, .9], [3.5, -5.6, .9], [0, -7.7, .75]] },
+  { holes: [[-5.1, -3], [0, -6], [5.1, -3]], posts: [], orbit: { at: [[-2.5, -4.3], [2.5, -4.3]], r: .22, n: 2, w: 2.6, size: .65 } }, // 两根柱子各自打转
 ];
 const smooth = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
@@ -62,7 +62,7 @@ export const makeTable = (scene, FS) => {
   const base = add(new T.RingGeometry(BALL * 1.18, BALL * 1.42, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ff5f9a', transparent: true, depthWrite: false, fog: false })); base.position.y = .06; base.renderOrder = 2;
 
   let L = LAYOUTS[0], clock = 0, pull = null, seen = 0, idle = 0, flash = 0; const ball = { x: 0, z: 0, vx: 0, vz: 0 };
-  const orbit = (t, i, o = L.orbit) => { const a = t * o.w + i * Math.PI * 2 / o.n; return [o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r, -Math.sin(a) * o.r * o.w, Math.cos(a) * o.r * o.w]; };
+  const orbit = (t, i, o = L.orbit) => { const a = t * o.w + i * Math.PI * 2 / o.n; const [x, z] = o.at[i]; return [x + Math.cos(a) * o.r, z + Math.sin(a) * o.r, -Math.sin(a) * o.r * o.w, Math.cos(a) * o.r * o.w]; };
   const movePosts = t => { if (L.orbit) for (let i = 0; i < L.orbit.n; i++) { const [x, z, vx, vz] = orbit(t, i); Object.assign(posts[i], { x, z, vx, vz }); } };
   /* 滚一小步。真打和画瞄准线用的是同一段，所以线指到哪，球就到哪 */
   const roll = (b, h) => {
